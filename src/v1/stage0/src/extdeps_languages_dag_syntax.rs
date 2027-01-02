@@ -3,21 +3,13 @@
 
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
-use crate::std_syntax::BinOp::*;
-use crate::std_syntax::BodyKind::*;
-use crate::std_syntax::ItemFormKind::*;
-use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{
     BinOp, BodyKind, ItemForm, ItemFormKind, LiteralValue, OperatorSpec, ParseEnvironment,
     PostfixOperatorSpec, PrefixOperatorSpec, SyntaxSpec,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -411,25 +403,17 @@ pub fn module_refuses_source_comments(env: Rc<ParseEnvironment>, module_name: St
     match env.source_comment_ban.clone() {
         std::option::Option::None => false,
         Some(ban) => {
-            ({
-                let mut __found = false;
-                for prefix in ban.namespaces.clone().iter().cloned() {
-                    if v1_rt::starts_with(module_name.clone(), prefix.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } && !{
-                let mut __found = false;
-                for name in ban.except_modules.clone().iter().cloned() {
-                    if (name.clone() == module_name.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            })
+            (ban.namespaces
+                .clone()
+                .iter()
+                .cloned()
+                .any(|prefix| v1_rt::starts_with(module_name.clone(), prefix.clone()))
+                && !ban
+                    .except_modules
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .any(|name| (name.clone() == module_name.clone())))
         }
     }
 }
@@ -458,15 +442,12 @@ pub fn render_line_comment_delimiter(line: String) -> String {
 }
 
 pub fn render_annotation_block(text: String) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for line in crate::std_host_text::string_split_on(text, "\n".to_string())
+    Rc::new(
+        crate::std_host_text::string_split_on(text, "\n".to_string())
             .iter()
             .cloned()
-        {
-            __result.push(render_line_comment_delimiter(line.clone()));
-        }
-        __result
-    })
+            .map(|line| render_line_comment_delimiter(line.clone()))
+            .collect::<Vec<_>>(),
+    )
     .join(&"\n".to_string())
 }

@@ -1047,10 +1047,6 @@ fn emittable_graph(resolved: ResolvedPipelineResult) -> EmittableGraph? {
   }
 }
 
-fn emittable_graph_from_graph(typed: v1.compiler.infer_items.ResolvedGraph) -> EmittableGraph {
-  EmittableGraph { graph: typed, declarations: none }
-}
-
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan) -> v1.compiler.emit_core_support.EmitResult {
   emit_from_artifact_plan_with_packages(emittable: emittable, artifact_plan: artifact_plan, packages: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages())
 }
@@ -1251,28 +1247,7 @@ fn census_heads_item_is_fn_decl(item: v1.std.core.Node) -> Bool {
 }
 
 fn census_heads_node(node: v1.std.core.Node, children: List<v1.std.core.Node>, body: v1.std.core.Node?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: node.occurrence_identity,
-    name: node.name,
-    ident: node.ident,
-    span: node.span,
-    ident_span: node.ident_span,
-    children: children,
-    connective: node.connective,
-    params: node.params,
-    inferred: node.inferred,
-    return_cardinality: node.return_cardinality,
-    uses: [],
-    body: body,
-    transport: node.transport,
-    properties: node.properties,
-    type_annotation: node.type_annotation,
-    is_self_recursive: node.is_self_recursive,
-    has_non_tail_self_call: node.has_non_tail_self_call,
-    match_pattern: none,
-    module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker, declaration: node.declaration,
-    expr_data: v1.std.core.NoExprData,
-  }
+  with(node, { children: children, uses: [], body: body, match_pattern: none, expr_data: v1.std.core.NoExprData })
 }
 
 fn census_heads_module_item(item: v1.std.core.Node) -> v1.std.core.Node {

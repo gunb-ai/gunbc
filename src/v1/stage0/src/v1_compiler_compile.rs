@@ -3,23 +3,12 @@
 
 pub use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
 pub use crate::std_compiler_entry::CompilerEntryDriver;
-use crate::std_compiler_entry::CompilerEntryDriver::*;
 pub use crate::std_computation::ShrinkFactor;
-use crate::std_computation::ShrinkFactor::*;
-use crate::std_induction::RecursionShape::*;
-use crate::std_induction::SubValueRelation::*;
 pub use crate::std_induction::{InductiveField, RecursionShape, SubValueRelation};
 pub use crate::std_occurrence_identity::{OccurrenceIdAllocator, OccurrenceTransport};
-use crate::std_syntax::BinOp::*;
-use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{BinOp, LiteralValue, ParseEnvironment};
-use crate::std_termination::PositiveDescentAmount::*;
-use crate::std_termination::ProportionalDivisor::*;
 pub use crate::std_termination::{PositiveDescentAmount, ProportionalDivisor};
 pub use crate::std_types::SourceSpan;
-use crate::v1_compiler_artifact::RenderTarget::*;
-use crate::v1_compiler_artifact::RustEmitOutputForm::*;
-use crate::v1_compiler_artifact::RustModuleRenderSelection::*;
 pub use crate::v1_compiler_artifact::{
     Artifact, ArtifactPlan, RenderTarget, RustEmitOutputForm, RustModuleRenderSelection,
 };
@@ -27,35 +16,18 @@ pub use crate::v1_compiler_complexity::{ComplexityReport, FuncEntry, RecursionCo
 pub use crate::v1_compiler_dag_collect_support::DagNodeIds;
 pub use crate::v1_compiler_emit_core_support::EmitResult;
 pub use crate::v1_compiler_infer::DeclarationScope;
-use crate::v1_compiler_infer::DeclarationScope::*;
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_ownership::{analyze_ownership, OwnershipProof};
 pub use crate::v1_compiler_parse::ParseResult;
 pub use crate::v1_compiler_resolve::ModuleOccurrenceInput;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::*;
-use crate::v1_std_core::CallTargetIdentity::*;
-use crate::v1_std_core::CompilerDiagnostic::*;
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::DeclarationMarker::*;
-use crate::v1_std_core::ExprData::*;
-use crate::v1_std_core::ExprErrorKind::*;
-use crate::v1_std_core::FieldAccessStyle::*;
-use crate::v1_std_core::FieldValueShape::*;
-use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::MatchPattern::*;
-use crate::v1_std_core::MethodSemantics::*;
-use crate::v1_std_core::UnaryOpKind::*;
-use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
     CallSemantics, CallTargetIdentity, CompileResult, CompilerDiagnostic, Connective,
     DeclarationMarker, ErrorNode, ExprData, ExprErrorKind, FieldAccessStyle, FieldSummary,
     FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node,
     ResolvedCallFormal, UnaryOpKind, VarBindingKind,
 };
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -123,63 +95,51 @@ pub fn merge_occurrence_transports(
 ) -> Rc<OccurrenceTransport> {
     Rc::new(crate::std_occurrence_identity::OccurrenceTransport {
         index: Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
-            entries: Rc::new({
-                let mut __result = Vec::new();
-                for transport in transports.iter() {
-                    for __item in (*transport.index.entries.clone()).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
+            entries: Rc::new(
+                transports
+                    .iter()
+                    .map(|transport| transport.index.entries.clone())
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
         }),
-        declarations: Rc::new({
-            let mut __result = Vec::new();
-            for transport in transports.iter() {
-                for __item in (*transport.declarations.clone()).iter().cloned() {
-                    __result.push(__item);
-                }
-            }
-            __result
-        }),
-        references: Rc::new({
-            let mut __result = Vec::new();
-            for transport in transports.iter() {
-                for __item in (*transport.references.clone()).iter().cloned() {
-                    __result.push(__item);
-                }
-            }
-            __result
-        }),
+        declarations: Rc::new(
+            transports
+                .iter()
+                .map(|transport| transport.declarations.clone())
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        ),
+        references: Rc::new(
+            transports
+                .iter()
+                .map(|transport| transport.references.clone())
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        ),
     })
 }
 
 pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for m in {
+    Rc::new(
+        {
             let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
-                if {
-                    let mut __found = false;
-                    for item in m.items.clone().iter().cloned() {
-                        if (item.body.clone() != std::option::Option::None) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
+                if m.items
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .any(|item| (item.body.clone() != std::option::Option::None))
+                {
                     __result.push(m);
                 }
             }
             __result
         }
         .into_iter()
-        {
-            for __item in (*Rc::new({
-                let mut __result = Vec::new();
-                for item in {
+        .map(|m| {
+            Rc::new(
+                {
                     let mut __result = std::vec::Vec::new();
                     for item in m.items.clone().iter().cloned() {
                         if (item.body.clone() != std::option::Option::None) {
@@ -189,8 +149,8 @@ pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> 
                     __result
                 }
                 .into_iter()
-                {
-                    __result.push(Rc::new(crate::v1_compiler_complexity::FuncEntry {
+                .map(|item| {
+                    Rc::new(crate::v1_compiler_complexity::FuncEntry {
                         name: crate::v1_std_core::authored_name_at(
                             m.type_env.source_indices.clone(),
                             item.clone(),
@@ -200,18 +160,14 @@ pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> 
                         span: item.span.clone(),
                         is_tail_recursive: (item.is_self_recursive.clone()
                             && (item.has_non_tail_self_call.clone() == false)),
-                    }));
-                }
-                __result
-            }))
-            .iter()
-            .cloned()
-            {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
+                    })
+                })
+                .collect::<Vec<_>>(),
+            )
+        })
+        .flat_map(v1_rt::take_owned)
+        .collect::<Vec<_>>(),
+    )
 }
 
 pub fn build_recursion_context(typed: Rc<ResolvedGraph>) -> RecursionContext {
@@ -219,9 +175,8 @@ pub fn build_recursion_context(typed: Rc<ResolvedGraph>) -> RecursionContext {
 }
 
 pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for item in {
+    Rc::new(
+        {
             let mut __result = std::vec::Vec::new();
             for item in m.items.clone().iter().cloned() {
                 if (item.body.clone() != std::option::Option::None) {
@@ -231,8 +186,8 @@ pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>
             __result
         }
         .into_iter()
-        {
-            __result.push(crate::v1_compiler_ownership::analyze_ownership(
+        .map(|item| {
+            crate::v1_compiler_ownership::analyze_ownership(
                 crate::v1_std_core::authored_name_at(
                     m.type_env.source_indices.clone(),
                     item.clone(),
@@ -240,41 +195,33 @@ pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>
                 item.params.clone(),
                 item.body.clone().clone().unwrap(),
                 m.type_env.source_indices.clone(),
-            ));
-        }
-        __result
-    })
+            )
+        })
+        .collect::<Vec<_>>(),
+    )
 }
 
 pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<OwnershipProof>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for m in {
+    Rc::new(
+        {
             let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
-                if {
-                    let mut __found = false;
-                    for item in m.items.clone().iter().cloned() {
-                        if (item.body.clone() != std::option::Option::None) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
+                if m.items
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .any(|item| (item.body.clone() != std::option::Option::None))
+                {
                     __result.push(m);
                 }
             }
             __result
         }
         .into_iter()
-        {
-            for __item in (*module_ownership_proofs(m.clone())).iter().cloned() {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
+        .map(|m| module_ownership_proofs(m.clone()))
+        .flat_map(v1_rt::take_owned)
+        .collect::<Vec<_>>(),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -633,25 +580,25 @@ pub fn test_references_in_expr(
             };
         v1_rt::concat(
             here.clone(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for child in texpr.children.clone().iter().cloned() {
-                    for __item in (*test_references_in_expr(
-                        module_name.clone(),
-                        referrer.clone(),
-                        child.clone(),
-                        test_keys.clone(),
-                        visible.clone(),
-                        source_indices.clone(),
-                    ))
+            Rc::new(
+                texpr
+                    .children
+                    .clone()
                     .iter()
                     .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
+                    .map(|child| {
+                        test_references_in_expr(
+                            module_name.clone(),
+                            referrer.clone(),
+                            child.clone(),
+                            test_keys.clone(),
+                            visible.clone(),
+                            source_indices.clone(),
+                        )
+                    })
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
         )
     })
 }
@@ -676,44 +623,42 @@ pub fn declaration_test_references(
             ),
             std::option::Option::None => Rc::new(vec![]),
         };
-        let in_params = Rc::new({
-            let mut __result = Vec::new();
-            for p in item.params.clone().iter().cloned() {
-                for __item in (*test_references_in_expr(
-                    module_name.clone(),
-                    referrer.clone(),
-                    p.clone(),
-                    test_keys.clone(),
-                    visible.clone(),
-                    source_indices.clone(),
-                ))
+        let in_params = Rc::new(
+            item.params
+                .clone()
                 .iter()
                 .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
-        let in_children = Rc::new({
-            let mut __result = Vec::new();
-            for c in item.children.clone().iter().cloned() {
-                for __item in (*test_references_in_expr(
-                    module_name.clone(),
-                    referrer.clone(),
-                    c.clone(),
-                    test_keys.clone(),
-                    visible.clone(),
-                    source_indices.clone(),
-                ))
+                .map(|p| {
+                    test_references_in_expr(
+                        module_name.clone(),
+                        referrer.clone(),
+                        p.clone(),
+                        test_keys.clone(),
+                        visible.clone(),
+                        source_indices.clone(),
+                    )
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        let in_children = Rc::new(
+            item.children
+                .clone()
                 .iter()
                 .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
+                .map(|c| {
+                    test_references_in_expr(
+                        module_name.clone(),
+                        referrer.clone(),
+                        c.clone(),
+                        test_keys.clone(),
+                        visible.clone(),
+                        source_indices.clone(),
+                    )
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
         v1_rt::concat(
             v1_rt::concat(in_body.clone(), in_params.clone()),
             in_children.clone(),
@@ -736,85 +681,78 @@ pub fn module_test_references(
             modules_by_name,
             source_indices.clone(),
         );
-        let decl_refs = Rc::new({
-            let mut __result = Vec::new();
-            for item in m.items.clone().iter().cloned() {
-                for __item in (*declaration_test_references(
-                    item.clone(),
-                    module_name.clone(),
-                    test_keys.clone(),
-                    visible.clone(),
-                    source_indices.clone(),
-                ))
+        let decl_refs = Rc::new(
+            m.items
+                .clone()
                 .iter()
                 .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
-        let member_refs = Rc::new({
-            let mut __result = Vec::new();
-            for imp in crate::v1_std_core::module_imports(m.module.clone())
+                .map(|item| {
+                    declaration_test_references(
+                        item.clone(),
+                        module_name.clone(),
+                        test_keys.clone(),
+                        visible.clone(),
+                        source_indices.clone(),
+                    )
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        let member_refs = Rc::new(
+            crate::v1_std_core::module_imports(m.module.clone())
                 .iter()
                 .cloned()
-            {
-                for __item in (*Rc::new({
-                    let mut __result = Vec::new();
-                    for key in {
-                        let mut __result = std::vec::Vec::new();
-                        for key in {
+                .map(|imp| {
+                    Rc::new(
+                        {
                             let mut __result = std::vec::Vec::new();
-                            for name in crate::v1_std_core::import_specific_names_at(
-                                imp.clone(),
-                                source_indices.clone(),
-                            )
-                            .iter()
-                            .cloned()
+                            for key in {
+                                let mut __result = std::vec::Vec::new();
+                                for name in crate::v1_std_core::import_specific_names_at(
+                                    imp.clone(),
+                                    source_indices.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push(
+                                        [
+                                            (crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                imp.clone(),
+                                            ))
+                                            .as_str(),
+                                            ".",
+                                            (name).as_str(),
+                                        ]
+                                        .concat(),
+                                    );
+                                }
+                                __result
+                            }
+                            .into_iter()
                             {
-                                __result.push(
-                                    [
-                                        (crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            imp.clone(),
-                                        ))
-                                        .as_str(),
-                                        ".",
-                                        (name).as_str(),
-                                    ]
-                                    .concat(),
-                                );
+                                if v1_rt::map_contains_key(&test_keys, key.clone()) {
+                                    __result.push(key);
+                                }
                             }
                             __result
                         }
                         .into_iter()
-                        {
-                            if v1_rt::map_contains_key(&test_keys, key.clone()) {
-                                __result.push(key);
-                            }
-                        }
-                        __result
-                    }
-                    .into_iter()
-                    {
-                        __result.push(Rc::new(TestReferenceOccurrence {
-                            module_name: module_name.clone(),
-                            referrer: test_reference_import_referrer(),
-                            target: key.clone(),
-                            span: imp.span.clone(),
-                        }));
-                    }
-                    __result
-                }))
-                .iter()
-                .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
+                        .map(|key| {
+                            Rc::new(TestReferenceOccurrence {
+                                module_name: module_name.clone(),
+                                referrer: test_reference_import_referrer(),
+                                target: key.clone(),
+                                span: imp.span.clone(),
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                    )
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
         v1_rt::concat(decl_refs.clone(), member_refs.clone())
     }
 }
@@ -852,9 +790,8 @@ pub fn test_reference_diagnostics(
                 )
             },
         );
-        Rc::new({
-            let mut __result = Vec::new();
-            for o in {
+        Rc::new(
+            {
                 let mut __result = std::vec::Vec::new();
                 for m in typed.modules.clone().iter().cloned() {
                     for __item in (*module_test_references(
@@ -872,11 +809,9 @@ pub fn test_reference_diagnostics(
                 __result
             }
             .into_iter()
-            {
-                __result.push(test_reference_occurrence_diag(o.clone()));
-            }
-            __result
-        })
+            .map(|o| test_reference_occurrence_diag(o.clone()))
+            .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -918,20 +853,24 @@ pub fn run_complexity_analysis(
 }
 
 pub fn complexity_diagnostics(complexity: Rc<ComplexityReport>) -> Rc<Vec<Rc<ErrorNode>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for v in complexity.violations.clone().iter().cloned() {
-            __result.push(crate::v1_std_core::make_error_node(
-                Rc::new(CompilerDiagnostic::ComplexityUnknown {
-                    func_name: v.func_name.clone(),
-                    reason: v.reason.clone(),
-                    span: v.span.clone(),
-                }),
-                v.func_name.clone(),
-            ));
-        }
-        __result
-    })
+    Rc::new(
+        complexity
+            .violations
+            .clone()
+            .iter()
+            .cloned()
+            .map(|v| {
+                crate::v1_std_core::make_error_node(
+                    Rc::new(CompilerDiagnostic::ComplexityUnknown {
+                        func_name: v.func_name.clone(),
+                        reason: v.reason.clone(),
+                        span: v.span.clone(),
+                    }),
+                    v.func_name.clone(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 pub fn empty_artifact_plan() -> Rc<ArtifactPlan> {
@@ -1069,74 +1008,65 @@ pub fn dag_emit_check_node_refs(
                                 if is_import_statement_node(node.clone()) {
                                     Rc::new(vec![])
                                 } else {
-                                    Rc::new({
-                                        let mut __result = Vec::new();
-                                        for c in node.children.clone().iter().cloned() {
-                                            for __item in (*dag_emit_check_ref_target(
-                                                c.clone(),
-                                                node_ids.clone(),
-                                            ))
+                                    Rc::new(
+                                        node.children
+                                            .clone()
                                             .iter()
                                             .cloned()
-                                            {
-                                                __result.push(__item);
-                                            }
-                                        }
-                                        __result
-                                    })
+                                            .map(|c| {
+                                                dag_emit_check_ref_target(
+                                                    c.clone(),
+                                                    node_ids.clone(),
+                                                )
+                                            })
+                                            .flat_map(v1_rt::take_owned)
+                                            .collect::<Vec<_>>(),
+                                    )
                                 },
                                 if crate::v1_compiler_dag_collect::is_module_shell_node(
                                     node.clone(),
                                 ) {
                                     Rc::new(vec![])
                                 } else {
-                                    Rc::new({
-                                        let mut __result = Vec::new();
-                                        for p in node.params.clone().iter().cloned() {
-                                            for __item in (*dag_emit_check_ref_target(
-                                                p.clone(),
-                                                node_ids.clone(),
-                                            ))
+                                    Rc::new(
+                                        node.params
+                                            .clone()
                                             .iter()
                                             .cloned()
-                                            {
-                                                __result.push(__item);
-                                            }
-                                        }
-                                        __result
-                                    })
+                                            .map(|p| {
+                                                dag_emit_check_ref_target(
+                                                    p.clone(),
+                                                    node_ids.clone(),
+                                                )
+                                            })
+                                            .flat_map(v1_rt::take_owned)
+                                            .collect::<Vec<_>>(),
+                                    )
                                 },
                             ),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for u in node.uses.clone().iter().cloned() {
-                                    for __item in
-                                        (*dag_emit_check_ref_target(u.clone(), node_ids.clone()))
-                                            .iter()
-                                            .cloned()
-                                    {
-                                        __result.push(__item);
-                                    }
-                                }
-                                __result
-                            }),
+                            Rc::new(
+                                node.uses
+                                    .clone()
+                                    .iter()
+                                    .cloned()
+                                    .map(|u| dag_emit_check_ref_target(u.clone(), node_ids.clone()))
+                                    .flat_map(v1_rt::take_owned)
+                                    .collect::<Vec<_>>(),
+                            ),
                         ),
                         dag_emit_check_optional_ref_target(node.body.clone(), node_ids.clone()),
                     ),
                     dag_emit_check_optional_ref_target(node.transport.clone(), node_ids.clone()),
                 ),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for p in node.properties.clone().iter().cloned() {
-                        for __item in (*dag_emit_check_ref_target(p.clone(), node_ids.clone()))
-                            .iter()
-                            .cloned()
-                        {
-                            __result.push(__item);
-                        }
-                    }
-                    __result
-                }),
+                Rc::new(
+                    node.properties
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .map(|p| dag_emit_check_ref_target(p.clone(), node_ids.clone()))
+                        .flat_map(v1_rt::take_owned)
+                        .collect::<Vec<_>>(),
+                ),
             ),
             dag_emit_check_optional_ref_target(node.type_annotation.clone(), node_ids.clone()),
         ),
@@ -1149,36 +1079,33 @@ pub fn dag_emit_check_node_refs(
                             crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
                                 application_plan: plan,
                                 ..
-                            } => Rc::new({
-                                let mut __result = Vec::new();
-                                for application in plan.iter().cloned() {
-                                    for __item in (*v1_rt::concat(
-                                        dag_emit_check_ref_target(
-                                            application.formal.declared_type.clone(),
-                                            node_ids.clone(),
-                                        ),
+                            } => Rc::new(
+                                plan.iter()
+                                    .cloned()
+                                    .map(|application| {
                                         v1_rt::concat(
                                             dag_emit_check_ref_target(
-                                                application
-                                                    .formal
-                                                    .declaration_bound_conformance
-                                                    .clone(),
+                                                application.formal.declared_type.clone(),
                                                 node_ids.clone(),
                                             ),
-                                            dag_emit_check_ref_target(
-                                                application.formal.substitution_basis.clone(),
-                                                node_ids.clone(),
+                                            v1_rt::concat(
+                                                dag_emit_check_ref_target(
+                                                    application
+                                                        .formal
+                                                        .declaration_bound_conformance
+                                                        .clone(),
+                                                    node_ids.clone(),
+                                                ),
+                                                dag_emit_check_ref_target(
+                                                    application.formal.substitution_basis.clone(),
+                                                    node_ids.clone(),
+                                                ),
                                             ),
-                                        ),
-                                    ))
-                                    .iter()
-                                    .cloned()
-                                    {
-                                        __result.push(__item);
-                                    }
-                                }
-                                __result
-                            }),
+                                        )
+                                    })
+                                    .flat_map(v1_rt::take_owned)
+                                    .collect::<Vec<_>>(),
+                            ),
                             _ => Rc::new(vec![]),
                         },
                         std::option::Option::None => Rc::new(vec![]),
@@ -1194,18 +1121,14 @@ pub fn dag_emit_ref_errors(
     order: Rc<Vec<Rc<Node>>>,
     node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for n in order.iter().cloned() {
-            for __item in (*dag_emit_check_node_refs(n.clone(), node_ids.clone()))
-                .iter()
-                .cloned()
-            {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
+    Rc::new(
+        order
+            .iter()
+            .cloned()
+            .map(|n| dag_emit_check_node_refs(n.clone(), node_ids.clone()))
+            .flat_map(v1_rt::take_owned)
+            .collect::<Vec<_>>(),
+    )
 }
 
 pub fn dag_graph_source_indices(typed: Rc<ResolvedGraph>) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
@@ -1389,21 +1312,16 @@ pub fn serialize_import_node(
         } else {
             [
                 "{\"kind\": \"ImportSpecific\", \"names\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for v in crate::v1_std_core::import_specific_names_at(
+                (json_list(Rc::new(
+                    crate::v1_std_core::import_specific_names_at(
                         imp.clone(),
                         source_indices.clone(),
                     )
                     .iter()
                     .cloned()
-                    {
-                        __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                            v.clone(),
-                        ));
-                    }
-                    __result
-                })))
+                    .map(|v| crate::v1_compiler_dag_collect_support::json_quote(v.clone()))
+                    .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
@@ -1530,13 +1448,13 @@ pub fn serialize_match_pattern(
             ", \"parent_enum\": ",
             (json_optional_string(parent_enum.clone())).as_str(),
             ", \"field_bindings\": ",
-            (json_list(Rc::new({
-                let mut __result = Vec::new();
-                for fb in field_bindings.iter().cloned() {
-                    __result.push(serialize_field_binding(fb.clone(), source_indices.clone()));
-                }
-                __result
-            })))
+            (json_list(Rc::new(
+                field_bindings
+                    .iter()
+                    .cloned()
+                    .map(|fb| serialize_field_binding(fb.clone(), source_indices.clone()))
+                    .collect::<Vec<_>>(),
+            )))
             .as_str(),
             "}",
         ]
@@ -1619,16 +1537,12 @@ pub fn serialize_call_semantics(
             "{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ",
             (serialize_call_target_identity(target.clone())).as_str(),
             ", \"application_plan\": ",
-            (json_list(Rc::new({
-                let mut __result = Vec::new();
-                for formal in plan.iter().cloned() {
-                    __result.push(serialize_resolved_call_formal(
-                        formal.clone(),
-                        node_ids.clone(),
-                    ));
-                }
-                __result
-            })))
+            (json_list(Rc::new(
+                plan.iter()
+                    .cloned()
+                    .map(|formal| serialize_resolved_call_formal(formal.clone(), node_ids.clone()))
+                    .collect::<Vec<_>>(),
+            )))
             .as_str(),
             "}",
         ]
@@ -1679,17 +1593,13 @@ pub fn serialize_method_semantics(
             "{\"kind\": \"ServiceMethodSemantics\", \"service_name\": ",
             (crate::v1_compiler_dag_collect_support::json_quote(service_name.clone())).as_str(),
             ", \"op_params\": ",
-            (json_list(Rc::new({
-                let mut __result = Vec::new();
-                for p in op_params.iter().cloned() {
-                    __result.push(serialize_param(
-                        p.clone(),
-                        source_indices.clone(),
-                        node_ids.clone(),
-                    ));
-                }
-                __result
-            })))
+            (json_list(Rc::new(
+                op_params
+                    .iter()
+                    .cloned()
+                    .map(|p| serialize_param(p.clone(), source_indices.clone(), node_ids.clone()))
+                    .collect::<Vec<_>>(),
+            )))
             .as_str(),
             "}",
         ]
@@ -1839,13 +1749,13 @@ pub fn serialize_descent_evidence(
     de: Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>,
 ) -> String {
     match de.clone() {
-        Some(evidence) => json_list(Rc::new({
-            let mut __result = Vec::new();
-            for rel in evidence.iter().cloned() {
-                __result.push(serialize_sub_value_relation(rel.clone()));
-            }
-            __result
-        })),
+        Some(evidence) => json_list(Rc::new(
+            evidence
+                .iter()
+                .cloned()
+                .map(|rel| serialize_sub_value_relation(rel.clone()))
+                .collect::<Vec<_>>(),
+        )),
         std::option::Option::None => "null".to_string(),
     }
 }
@@ -1938,13 +1848,12 @@ pub fn serialize_expr_data(
                     })
                     .as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -1967,13 +1876,12 @@ pub fn serialize_expr_data(
                     ", \"descent_evidence\": ",
                     (serialize_descent_evidence(de.clone())).as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -1998,13 +1906,12 @@ pub fn serialize_expr_data(
                     ))
                     .as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -2027,13 +1934,12 @@ pub fn serialize_expr_data(
                 })
                 .as_str(),
                 ", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
@@ -2043,13 +1949,12 @@ pub fn serialize_expr_data(
                 (crate::v1_compiler_dag_collect_support::json_quote(unary_op_name(op.clone())))
                     .as_str(),
                 ", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
@@ -2061,24 +1966,21 @@ pub fn serialize_expr_data(
                 );
                 [
                     "{\"kind\": \"ExprLambda\", \"params\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for p in params.iter().cloned() {
-                            __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                                p.clone(),
-                            ));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        params
+                            .iter()
+                            .cloned()
+                            .map(|p| crate::v1_compiler_dag_collect_support::json_quote(p.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -2088,13 +1990,12 @@ pub fn serialize_expr_data(
                 "{\"kind\": \"ExprLet\", \"name\": ",
                 (crate::v1_compiler_dag_collect_support::json_quote(name.clone())).as_str(),
                 ", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
@@ -2113,13 +2014,12 @@ pub fn serialize_expr_data(
                     ", \"parent_enum\": ",
                     (json_optional_string(parent_enum.clone())).as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -2134,13 +2034,12 @@ pub fn serialize_expr_data(
                     "{\"kind\": \"ExprForEach\", \"variable\": ",
                     (crate::v1_compiler_dag_collect_support::json_quote(variable)).as_str(),
                     ", \"children\": ",
-                    (json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                        }
-                        __result
-                    })))
+                    (json_list(Rc::new(
+                        ch.iter()
+                            .cloned()
+                            .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                            .collect::<Vec<_>>(),
+                    )))
                     .as_str(),
                     "}",
                 ]
@@ -2148,117 +2047,108 @@ pub fn serialize_expr_data(
             }
             crate::v1_std_core::ExprData::ExprMatch => [
                 "{\"kind\": \"ExprMatch\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprIf => [
                 "{\"kind\": \"ExprIf\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprListLit => [
                 "{\"kind\": \"ExprListLit\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprStringInterp => [
                 "{\"kind\": \"ExprStringInterp\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprBlock => [
                 "{\"kind\": \"ExprBlock\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprCast => [
                 "{\"kind\": \"ExprCast\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprIndex => [
                 "{\"kind\": \"ExprIndex\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprSlice => [
                 "{\"kind\": \"ExprSlice\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
             .concat(),
             crate::v1_std_core::ExprData::ExprReturn => [
                 "{\"kind\": \"ExprReturn\", \"children\": ",
-                (json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in ch.iter().cloned() {
-                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
-                    }
-                    __result
-                })))
+                (json_list(Rc::new(
+                    ch.iter()
+                        .cloned()
+                        .map(|c| serialize_node_ref(c.clone(), node_ids.clone()))
+                        .collect::<Vec<_>>(),
+                )))
                 .as_str(),
                 "}",
             ]
@@ -2363,17 +2253,16 @@ pub fn serialize_node_params_json(
     if crate::v1_compiler_dag_collect::is_module_shell_node(node.clone()) {
         "[]".to_string()
     } else {
-        json_list(Rc::new({
-            let mut __result = Vec::new();
-            for param in node.params.clone().iter().cloned() {
-                __result.push(serialize_param(
-                    param.clone(),
-                    source_indices.clone(),
-                    node_ids.clone(),
-                ));
-            }
-            __result
-        }))
+        json_list(Rc::new(
+            node.params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|param| {
+                    serialize_param(param.clone(), source_indices.clone(), node_ids.clone())
+                })
+                .collect::<Vec<_>>(),
+        ))
     }
 }
 
@@ -2386,23 +2275,18 @@ pub fn serialize_module_imports_json(
         if ((imports.clone().len() as i64) == 0) {
             "[]".to_string()
         } else {
-            if {
-                let mut __all = true;
-                for imp in imports.iter().cloned() {
-                    if !((imp.params.clone().len() as i64) == 0) {
-                        __all = false;
-                        break;
-                    }
-                }
-                __all
-            } {
-                json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for imp in imports.iter().cloned() {
-                        __result.push(serialize_import_node(imp.clone(), source_indices.clone()));
-                    }
-                    __result
-                }))
+            if imports
+                .iter()
+                .cloned()
+                .all(|imp| ((imp.params.clone().len() as i64) == 0))
+            {
+                json_list(Rc::new(
+                    imports
+                        .iter()
+                        .cloned()
+                        .map(|imp| serialize_import_node(imp.clone(), source_indices.clone()))
+                        .collect::<Vec<_>>(),
+                ))
             } else {
                 "[]".to_string()
             }
@@ -2429,13 +2313,14 @@ pub fn serialize_node_record(
         ", \"ident_span\": ",
         (json_optional_span(node.ident_span.clone())).as_str(),
         ", \"children\": ",
-        (json_list(Rc::new({
-            let mut __result = Vec::new();
-            for child in node.children.clone().iter().cloned() {
-                __result.push(serialize_node_ref(child.clone(), node_ids.clone()));
-            }
-            __result
-        })))
+        (json_list(Rc::new(
+            node.children
+                .clone()
+                .iter()
+                .cloned()
+                .map(|child| serialize_node_ref(child.clone(), node_ids.clone()))
+                .collect::<Vec<_>>(),
+        )))
         .as_str(),
         ", \"connective\": ",
         (match node.connective.clone() {
@@ -2468,34 +2353,32 @@ pub fn serialize_node_record(
         )))
         .as_str(),
         ", \"uses\": ",
-        (json_list(Rc::new({
-            let mut __result = Vec::new();
-            for item in node.uses.clone().iter().cloned() {
-                __result.push(serialize_resource_use(
-                    item.clone(),
-                    source_indices.clone(),
-                    node_ids.clone(),
-                ));
-            }
-            __result
-        })))
+        (json_list(Rc::new(
+            node.uses
+                .clone()
+                .iter()
+                .cloned()
+                .map(|item| {
+                    serialize_resource_use(item.clone(), source_indices.clone(), node_ids.clone())
+                })
+                .collect::<Vec<_>>(),
+        )))
         .as_str(),
         ", \"body\": ",
         (json_optional_node_ref(node.body.clone(), node_ids.clone())).as_str(),
         ", \"transport\": ",
         (json_optional_node_ref(node.transport.clone(), node_ids.clone())).as_str(),
         ", \"properties\": ",
-        (json_list(Rc::new({
-            let mut __result = Vec::new();
-            for prop in node.properties.clone().iter().cloned() {
-                __result.push(serialize_field_init(
-                    prop.clone(),
-                    source_indices.clone(),
-                    node_ids.clone(),
-                ));
-            }
-            __result
-        })))
+        (json_list(Rc::new(
+            node.properties
+                .clone()
+                .iter()
+                .cloned()
+                .map(|prop| {
+                    serialize_field_init(prop.clone(), source_indices.clone(), node_ids.clone())
+                })
+                .collect::<Vec<_>>(),
+        )))
         .as_str(),
         ", \"type_annotation\": ",
         (json_optional_node_ref(node.type_annotation.clone(), node_ids.clone())).as_str(),
@@ -2515,27 +2398,24 @@ pub fn serialize_typed_module(module: Rc<TypedModule>, node_ids: Rc<DagNodeIds>)
         "{\"module\": ",
         (serialize_node_ref(module.module.clone(), node_ids.clone())).as_str(),
         ", \"items\": ",
-        (json_list(Rc::new({
-            let mut __result = Vec::new();
-            for item in module.items.clone().iter().cloned() {
-                __result.push(serialize_node_ref(item.clone(), node_ids.clone()));
-            }
-            __result
-        })))
-        .as_str(),
-        ", \"item_registry_keys\": ",
-        (json_list(Rc::new({
-            let mut __result = Vec::new();
-            for k in Rc::new(v1_rt::sorted_map_keys(&module.item_registry.clone()))
+        (json_list(Rc::new(
+            module
+                .items
+                .clone()
                 .iter()
                 .cloned()
-            {
-                __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                    k.clone(),
-                ));
-            }
-            __result
-        })))
+                .map(|item| serialize_node_ref(item.clone(), node_ids.clone()))
+                .collect::<Vec<_>>(),
+        )))
+        .as_str(),
+        ", \"item_registry_keys\": ",
+        (json_list(Rc::new(
+            Rc::new(v1_rt::sorted_map_keys(&module.item_registry.clone()))
+                .iter()
+                .cloned()
+                .map(|k| crate::v1_compiler_dag_collect_support::json_quote(k.clone()))
+                .collect::<Vec<_>>(),
+        )))
         .as_str(),
         "}",
     ]
@@ -2547,15 +2427,13 @@ pub fn serialize_dag_nodes_table(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     node_ids: Rc<DagNodeIds>,
 ) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for pair in order
+    Rc::new(
+        order
             .iter()
             .cloned()
             .enumerate()
             .map(|(i, v)| (i as i64, v))
-        {
-            __result.push(
+            .map(|pair| {
                 [
                     (crate::v1_compiler_dag_collect_support::json_quote(
                         ["n", ((pair.0.clone()).to_string()).as_str()].concat(),
@@ -2569,11 +2447,10 @@ pub fn serialize_dag_nodes_table(
                     ))
                     .as_str(),
                 ]
-                .concat(),
-            );
-        }
-        __result
-    })
+                .concat()
+            })
+            .collect::<Vec<_>>(),
+    )
     .join(&", ".to_string())
 }
 
@@ -2618,34 +2495,33 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         }
         let source_indices = dag_graph_source_indices(typed.clone());
         let nodes_json = serialize_dag_nodes_table(order.clone(), source_indices, node_ids.clone());
-        let modules_json = Rc::new({
-            let mut __result = Vec::new();
-            for m in typed.modules.clone().iter().cloned() {
-                __result.push(serialize_typed_module(m.clone(), node_ids.clone()));
-            }
-            __result
-        })
-        .join(&", ".to_string());
-        let diagnostics_json = Rc::new({
-            let mut __result = Vec::new();
-            for d in typed.diagnostics.clone().iter().cloned() {
-                __result.push(serialize_diagnostic(d.clone()));
-            }
-            __result
-        })
-        .join(&", ".to_string());
-        let item_registry_json = Rc::new({
-            let mut __result = Vec::new();
-            for k in Rc::new(v1_rt::sorted_map_keys(&typed.item_registry.clone()))
+        let modules_json = Rc::new(
+            typed
+                .modules
+                .clone()
                 .iter()
                 .cloned()
-            {
-                __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                    k.clone(),
-                ));
-            }
-            __result
-        })
+                .map(|m| serialize_typed_module(m.clone(), node_ids.clone()))
+                .collect::<Vec<_>>(),
+        )
+        .join(&", ".to_string());
+        let diagnostics_json = Rc::new(
+            typed
+                .diagnostics
+                .clone()
+                .iter()
+                .cloned()
+                .map(|d| serialize_diagnostic(d.clone()))
+                .collect::<Vec<_>>(),
+        )
+        .join(&", ".to_string());
+        let item_registry_json = Rc::new(
+            Rc::new(v1_rt::sorted_map_keys(&typed.item_registry.clone()))
+                .iter()
+                .cloned()
+                .map(|k| crate::v1_compiler_dag_collect_support::json_quote(k.clone()))
+                .collect::<Vec<_>>(),
+        )
         .join(&", ".to_string());
         let json = [
             "{\n  \"version\": \"0.2.0\",\n  \"nodes\": {",
@@ -2673,16 +2549,11 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
 }
 
 pub fn boundary_ref_error(names: Rc<Vec<String>>, ref_name: String) -> Rc<Vec<Rc<ErrorNode>>> {
-    if {
-        let mut __found = false;
-        for n in names.iter().cloned() {
-            if (n.clone() == ref_name.clone()) {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    } {
+    if names
+        .iter()
+        .cloned()
+        .any(|n| (n.clone() == ref_name.clone()))
+    {
         Rc::new(vec![])
     } else {
         Rc::new(vec![compile_bundle_error(
@@ -2698,28 +2569,27 @@ pub fn boundary_ref_error(names: Rc<Vec<String>>, ref_name: String) -> Rc<Vec<Rc
 
 pub fn validate_boundaries(plan: Rc<ArtifactPlan>) -> Rc<Vec<Rc<ErrorNode>>> {
     {
-        let names = Rc::new({
-            let mut __result = Vec::new();
-            for a in plan.artifacts.clone().iter() {
-                __result.push(a.name.clone());
-            }
-            __result
-        });
-        Rc::new({
-            let mut __result = Vec::new();
-            for b in plan.boundaries.clone().iter().cloned() {
-                for __item in (*v1_rt::concat(
-                    boundary_ref_error(names.clone(), b.from_artifact.clone()),
-                    boundary_ref_error(names.clone(), b.to_artifact.clone()),
-                ))
+        let names = Rc::new(
+            plan.artifacts
+                .clone()
+                .iter()
+                .map(|a| a.name.clone())
+                .collect::<Vec<_>>(),
+        );
+        Rc::new(
+            plan.boundaries
+                .clone()
                 .iter()
                 .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        })
+                .map(|b| {
+                    v1_rt::concat(
+                        boundary_ref_error(names.clone(), b.from_artifact.clone()),
+                        boundary_ref_error(names.clone(), b.to_artifact.clone()),
+                    )
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -2739,15 +2609,22 @@ impl EmittableGraph {
 
 pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<EmittableGraph>> {
     {
-        let blocking = Rc::new({
-            let mut __result = Vec::new();
-            for d in resolved.diagnostics.clone().iter().cloned() {
-                if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
-                    __result.push(d);
-                }
-            }
-            __result
-        });
+        let blocking = Rc::new(
+            resolved
+                .diagnostics
+                .clone()
+                .iter()
+                .cloned()
+                .filter_map(|d| {
+                    if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+                    {
+                        std::option::Option::Some(d)
+                    } else {
+                        std::option::Option::None
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
         if ((blocking.clone().len() as i64) > 0) {
             std::option::Option::None
         } else {
@@ -2760,13 +2637,6 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
             }
         }
     }
-}
-
-pub fn emittable_graph_from_graph(typed: Rc<ResolvedGraph>) -> Rc<EmittableGraph> {
-    Rc::new(EmittableGraph {
-        graph: typed.clone(),
-        declarations: std::option::Option::None,
-    })
 }
 
 pub fn emit_from_artifact_plan(
@@ -2805,56 +2675,48 @@ pub fn emit_from_artifact_plan_with_packages(
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let results = Rc::new({
-            let mut __result = Vec::new();
-            for artifact in artifact_plan.artifacts.clone().iter().cloned() {
-                __result.push(emit_artifact(
-                    emittable.clone(),
-                    artifact.clone(),
-                    packages.clone(),
-                ));
-            }
-            __result
-        });
-        let all_files = Rc::new({
-            let mut __result = Vec::new();
-            for r in results.iter() {
-                for __item in (*r.files.clone()).iter().cloned() {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
-        let all_diags = Rc::new({
-            let mut __result = Vec::new();
-            for r in results.iter() {
-                for __item in (*r.diagnostics.clone()).iter().cloned() {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
+        let results = Rc::new(
+            artifact_plan
+                .artifacts
+                .clone()
+                .iter()
+                .cloned()
+                .map(|artifact| {
+                    emit_artifact(emittable.clone(), artifact.clone(), packages.clone())
+                })
+                .collect::<Vec<_>>(),
+        );
+        let all_files = Rc::new(
+            results
+                .iter()
+                .map(|r| r.files.clone())
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        let all_diags = Rc::new(
+            results
+                .iter()
+                .map(|r| r.diagnostics.clone())
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
         Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
             files: all_files.clone(),
             diagnostics: all_diags.clone(),
-            emitted_edges: Rc::new({
-                let mut __result = Vec::new();
-                for r in results.iter() {
-                    for __item in (*r.emitted_edges.clone()).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
-            rust_crates: Rc::new({
-                let mut __result = Vec::new();
-                for r in results.iter() {
-                    for __item in (*r.rust_crates.clone()).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
+            emitted_edges: Rc::new(
+                results
+                    .iter()
+                    .map(|r| r.emitted_edges.clone())
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
+            rust_crates: Rc::new(
+                results
+                    .iter()
+                    .map(|r| r.rust_crates.clone())
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
         })
     }
 }
@@ -2999,16 +2861,18 @@ pub fn parse_frontend_files(
     allocator: OccurrenceIdAllocator,
 ) -> Rc<FrontendAccum> {
     {
-        let prepared = Rc::new({
-            let mut __result = Vec::new();
-            for s in sources.iter().cloned() {
-                __result.push(prepare_frontend_file(
-                    s.clone(),
-                    crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-                ));
-            }
-            __result
-        });
+        let prepared = Rc::new(
+            sources
+                .iter()
+                .cloned()
+                .map(|s| {
+                    prepare_frontend_file(
+                        s.clone(),
+                        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
         let intern_table = prepared.iter().cloned().fold(
             table.clone(),
             |t: Rc<InternTable>, p: Rc<FrontendPrepared>| {
@@ -3033,14 +2897,15 @@ pub fn parse_frontend_files(
 pub fn module_inputs_transport(
     inputs: Rc<Vec<Rc<ModuleOccurrenceInput>>>,
 ) -> Rc<OccurrenceTransport> {
-    merge_occurrence_transports(Rc::new({
-        let mut __result = Vec::new();
-        for input in inputs.iter().cloned() {
-            __result
-                .push(crate::v1_compiler_resolve::module_occurrence_input_transport(input.clone()));
-        }
-        __result
-    }))
+    merge_occurrence_transports(Rc::new(
+        inputs
+            .iter()
+            .cloned()
+            .map(|input| {
+                crate::v1_compiler_resolve::module_occurrence_input_transport(input.clone())
+            })
+            .collect::<Vec<_>>(),
+    ))
 }
 
 pub fn source_indices_by_file(
@@ -3159,29 +3024,13 @@ pub fn census_heads_node(
     children: Rc<Vec<Rc<Node>>>,
     body: Option<Rc<Node>>,
 ) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: node.occurrence_identity.clone(),
-        name: node.name.clone(),
-        ident: node.ident.clone(),
-        span: node.span.clone(),
-        ident_span: node.ident_span.clone(),
+    Rc::new(Node {
         children: children.clone(),
-        connective: node.connective.clone(),
-        params: node.params.clone(),
-        inferred: node.inferred.clone(),
-        return_cardinality: node.return_cardinality.clone(),
         uses: Rc::new(vec![]),
         body: body.clone(),
-        transport: node.transport.clone(),
-        properties: node.properties.clone(),
-        type_annotation: node.type_annotation.clone(),
-        is_self_recursive: node.is_self_recursive.clone(),
-        has_non_tail_self_call: node.has_non_tail_self_call.clone(),
         match_pattern: std::option::Option::None,
-        module_item_kind: node.module_item_kind.clone(),
-        declaration_marker: node.declaration_marker.clone(),
-        declaration: node.declaration.clone(),
         expr_data: Rc::new(ExprData::NoExprData),
+        ..(*node).clone()
     })
 }
 
@@ -3189,13 +3038,14 @@ pub fn census_heads_module_item(item: Rc<Node>) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         census_heads_node(
             item.clone(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for child in item.children.clone().iter().cloned() {
-                    __result.push(census_heads_module_item(child.clone()));
-                }
-                __result
-            }),
+            Rc::new(
+                item.children
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .map(|child| census_heads_module_item(child.clone()))
+                    .collect::<Vec<_>>(),
+            ),
             if census_heads_item_is_fn_decl(item.clone()) {
                 Some(crate::v1_compiler_parse::census_heads_body_stand_in())
             } else {
@@ -3208,16 +3058,13 @@ pub fn census_heads_module_item(item: Rc<Node>) -> Rc<Node> {
 pub fn census_heads_module_node(module: Rc<Node>) -> Rc<Node> {
     census_heads_node(
         module.clone(),
-        Rc::new({
-            let mut __result = Vec::new();
-            for item in crate::v1_std_core::module_items(module.clone())
+        Rc::new(
+            crate::v1_std_core::module_items(module.clone())
                 .iter()
                 .cloned()
-            {
-                __result.push(census_heads_module_item(item.clone()));
-            }
-            __result
-        }),
+                .map(|item| census_heads_module_item(item.clone()))
+                .collect::<Vec<_>>(),
+        ),
         std::option::Option::None,
     )
 }
@@ -3256,15 +3103,17 @@ pub fn parse_revision_declarations_with_environment(
             },
         );
         Rc::new(ParsedRevisionDeclarations {
-            modules: Rc::new({
-                let mut __result = Vec::new();
-                for input in parsed.module_inputs.clone().iter().cloned() {
-                    __result.push(crate::v1_compiler_resolve::module_occurrence_input_node(
-                        input.clone(),
-                    ));
-                }
-                __result
-            }),
+            modules: Rc::new(
+                parsed
+                    .module_inputs
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .map(|input| {
+                        crate::v1_compiler_resolve::module_occurrence_input_node(input.clone())
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             newline_indices: parsed.newline_indices.clone(),
             diagnostics: collect_diagnostics(parsed.parse_results.clone()),
             occurrence_transport: module_inputs_transport(parsed.module_inputs.clone()),
@@ -3316,9 +3165,8 @@ pub fn interpreter_blocking_diagnostic_messages_with_source_indices(
     diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for d in {
+    Rc::new(
+        {
             let mut __result = std::vec::Vec::new();
             for d in diagnostics.iter().cloned() {
                 if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
@@ -3328,24 +3176,19 @@ pub fn interpreter_blocking_diagnostic_messages_with_source_indices(
             __result
         }
         .into_iter()
-        {
-            __result.push({
-                let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
-                [
-                    (crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).as_str(),
-                    " (",
-                    (crate::v1_std_core::render_span_location(
-                        span.clone(),
-                        source_indices.clone(),
-                    ))
+        .map(|d| {
+            let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+            [
+                (crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).as_str(),
+                " (",
+                (crate::v1_std_core::render_span_location(span.clone(), source_indices.clone()))
                     .as_str(),
-                    ")",
-                ]
-                .concat()
-            });
-        }
-        __result
-    })
+                ")",
+            ]
+            .concat()
+        })
+        .collect::<Vec<_>>(),
+    )
 }
 
 pub fn stage0_self_compile_refusal_message(
@@ -3567,16 +3410,20 @@ pub fn emit_resolved_for_target_selected(
         Some(emittable) => {
             let typed = emittable.graph();
             let artifact_plan = crate::v1_compiler_artifact::selected_artifact_plan(
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for m in typed.modules.clone().iter().cloned() {
-                        __result.push(crate::v1_std_core::authored_name_at(
-                            resolved.source_indices.clone(),
-                            m.module.clone(),
-                        ));
-                    }
-                    __result
-                }),
+                Rc::new(
+                    typed
+                        .modules
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .map(|m| {
+                            crate::v1_std_core::authored_name_at(
+                                resolved.source_indices.clone(),
+                                m.module.clone(),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                ),
                 target,
                 selection,
                 output_form,
@@ -3590,15 +3437,19 @@ pub fn emit_resolved_for_target_selected(
             let _ = v1_rt::trace_mark("compile.emit.done".to_string());
             let emit_files = emit_result.files.clone();
             let emit_diags = emit_result.diagnostics.clone();
-            let emit_errors = Rc::new({
-                let mut __result = Vec::new();
-                for d in emit_diags.iter().cloned() {
-                    if crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()) {
-                        __result.push(d);
-                    }
-                }
-                __result
-            });
+            let emit_errors = Rc::new(
+                emit_diags
+                    .iter()
+                    .cloned()
+                    .filter_map(|d| {
+                        if crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()) {
+                            std::option::Option::Some(d)
+                        } else {
+                            std::option::Option::None
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            );
             let final_files = if ((emit_errors.clone().len() as i64) > 0) {
                 Rc::new(vec![])
             } else {

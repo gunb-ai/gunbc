@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{
-    compile_to_resolved, emit_resolved_for_target, front_end_sources, ResolvedPipelineResult,
-    SourceFile,
+    compile_to_resolved, emit_resolved_for_target, front_end_sources, source_indices_by_file,
+    ResolvedPipelineResult, SourceFile,
 };
 use v1_compiler::v1_compiler_infer_env::SymbolIndex;
 use v1_compiler::v1_compiler_infer_items::{ModuleTypecheckProgress, TypedModule};
@@ -197,13 +197,7 @@ fn census(
         "{:?}",
         front.diagnostics
     );
-    let indices: Rc<im::HashMap<_, _>> = Rc::new(
-        front
-            .newline_indices
-            .iter()
-            .map(|s| (s.file.clone(), s.clone()))
-            .collect(),
-    );
+    let indices = source_indices_by_file(front.newline_indices.clone());
     let normalized = normalize_graph(
         front.graph.clone().expect("resolved frontend module graph"),
         indices.clone(),
