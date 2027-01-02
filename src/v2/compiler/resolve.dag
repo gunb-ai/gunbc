@@ -4036,9 +4036,9 @@ fn resolve_instantiation_admitted_kind(ctx: ResolveContext, path: v2.std.qualifi
       match v2.std.type_binder.type_param_kind_optional(binder: b) {
         std.optional.Absent => PositionUnkinded
         std.optional.Present { value: kind } =>
-          match resolve_kind_variant_paths_optional(ctx: ctx, declaration: path, kind: kind) {
-            std.optional.Present { value: _ } => PositionKinded
-            std.optional.Absent => PositionUnkinded
+          match v2.compiler.resolve.resolve_kind_variant_paths_optional(ctx: ctx, declaration: path, kind: kind) {
+            std.optional.Present { value: _ } => v2.compiler.resolve.PositionKinded
+            std.optional.Absent => v2.compiler.resolve.PositionUnkinded
           }
       }
   }
@@ -4131,7 +4131,7 @@ fn resolve_kind_inhabitance(ctx: ResolveContext, declaration: v2.std.qualified_n
   } else if resolve_argument_is_type_parameter(ctx: ctx, argument: argument) {
     resolve_forwarded_parameter_kind_matches(ctx: ctx, required_from: declaration, argument: argument, kind: kind)
   } else {
-    match resolve_kind_variant_paths_optional(ctx: ctx, declaration: declaration, kind: kind) {
+    match v2.compiler.resolve.resolve_kind_variant_paths_optional(ctx: ctx, declaration: declaration, kind: kind) {
       std.optional.Absent => v2.std.type_binder.KindUnresolved
       std.optional.Present { value: variants } =>
         match v2.std.qualified_name.declaration_denotation_of_type(t: argument) {
@@ -4152,9 +4152,56 @@ type KindPathReading
   | KindPathExcluded
   | KindPathAbsent
 
-fn resolve_kind_path_reading(ctx: ResolveContext, from: v2.std.qualified_name.QualifiedName, kind: v2.std.node.Node) -> KindPathReading {
+fn resolve_kind_path_reading(ctx: v2.compiler.resolve.ResolveContext, from: v2.std.qualified_name.QualifiedName, kind: v2.std.node.Node) -> v2.compiler.resolve.KindPathReading {
+  match v2.compiler.resolve.resolve_kind_declaration(ctx: ctx, from: from, kind: kind) {
+    v2.compiler.resolve.KindDeclarationFound { path: kind_path, node: _ } => v2.compiler.resolve.KindPathRead { path: kind_path }
+    v2.compiler.resolve.KindDeclarationExcluded => v2.compiler.resolve.KindPathExcluded
+    v2.compiler.resolve.KindDeclarationUnread => v2.compiler.resolve.KindPathAbsent
+  }
+}
+
+type KindDeclarationReading
+  = KindDeclarationFound { path: v2.std.qualified_name.QualifiedName, node: v2.std.node.Node }
+  | KindDeclarationExcluded
+  | KindDeclarationUnread
+
+fn resolve_kind_declaration(ctx: v2.compiler.resolve.ResolveContext, from: v2.std.qualified_name.QualifiedName, kind: v2.std.node.Node) -> v2.compiler.resolve.KindDeclarationReading {
+  match kind.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.compiler.resolve.resolve_kind_declaration_by_name(ctx: ctx, from: from, kind: kind)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.qualified_name.qualified_name_from_node(root: kind) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.resolve.KindDeclarationUnread
+        v2.std.diagnostic.Accepted { value: path, diagnostics: _ } =>
+          if std.algebra.length(xs: path) > 1 {
+            match v2.std.symbol_index.symbol_index_eligibility_partition(
+              index: ctx.namespace.symbol_index,
+              required: std.occurrence_identity.TypeOccurrence,
+              candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path)
+            ) {
+              v2.std.symbol_index.EligibilityPartition { eligible: std.algebra.Cons { head: candidate, tail: std.algebra.Empty }, excluded: _ } =>
+                v2.compiler.resolve.resolve_kind_declaration_at(ctx: ctx, binding: candidate.path, node: candidate.node)
+              v2.std.symbol_index.EligibilityPartition { eligible: std.algebra.Empty, excluded: std.algebra.Cons { head: _, tail: _ } } =>
+                v2.compiler.resolve.KindDeclarationExcluded
+              v2.std.symbol_index.EligibilityPartition { eligible: std.algebra.Empty, excluded: std.algebra.Empty } =>
+                v2.compiler.resolve.KindDeclarationUnread
+              v2.std.symbol_index.EligibilityPartition { eligible: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } }, excluded: _ } =>
+                v2.compiler.resolve.KindDeclarationUnread
+            }
+          } else {
+            v2.compiler.resolve.KindDeclarationUnread
+          }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.compiler.resolve.KindDeclarationUnread
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.compiler.resolve.KindDeclarationUnread
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.compiler.resolve.KindDeclarationUnread
+    v2.std.node.ComputationNode { behavior: _ } => v2.compiler.resolve.KindDeclarationUnread
+  }
+}
+
+fn resolve_kind_declaration_by_name(ctx: v2.compiler.resolve.ResolveContext, from: v2.std.qualified_name.QualifiedName, kind: v2.std.node.Node) -> v2.compiler.resolve.KindDeclarationReading {
   match v2.std.type_binder.type_binder_atom_identity_optional(n: kind) {
-    std.optional.Absent => KindPathAbsent
+    std.optional.Absent => v2.compiler.resolve.KindDeclarationUnread
     std.optional.Present { value: kind_name } =>
       match v2.std.symbol_index.symbol_index_lexical_eligibility(
         index: ctx.namespace.symbol_index,
@@ -4162,15 +4209,20 @@ fn resolve_kind_path_reading(ctx: ResolveContext, from: v2.std.qualified_name.Qu
         name: kind_name,
         required: std.occurrence_identity.TypeOccurrence
       ) {
-        v2.std.symbol_index.EligibleLookup { lookup: v2.std.symbol_index.LexicalHit { node: _, path: kind_binding } } =>
-          match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: kind_binding) {
-            v2.std.symbol_index.MentionDeclaringUnique { declaring: kind_path } => KindPathRead { path: kind_path }
-            v2.std.symbol_index.MentionDeclaringUnavailable => KindPathAbsent
-            v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => KindPathAbsent
-          }
-        v2.std.symbol_index.EligibleLookup { lookup: _ } => KindPathAbsent
-        v2.std.symbol_index.ExcludedByCategory { required: _, excluded: _ } => KindPathExcluded
+        v2.std.symbol_index.EligibleLookup { lookup: v2.std.symbol_index.LexicalHit { node: kind_decl, path: kind_binding } } =>
+          v2.compiler.resolve.resolve_kind_declaration_at(ctx: ctx, binding: kind_binding, node: kind_decl)
+        v2.std.symbol_index.EligibleLookup { lookup: _ } => v2.compiler.resolve.KindDeclarationUnread
+        v2.std.symbol_index.ExcludedByCategory { required: _, excluded: _ } => v2.compiler.resolve.KindDeclarationExcluded
       }
+  }
+}
+
+fn resolve_kind_declaration_at(ctx: v2.compiler.resolve.ResolveContext, binding: v2.std.qualified_name.QualifiedName, node: v2.std.node.Node) -> v2.compiler.resolve.KindDeclarationReading {
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: binding) {
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: kind_path } =>
+      v2.compiler.resolve.KindDeclarationFound { path: kind_path, node: node }
+    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => v2.compiler.resolve.KindDeclarationUnread
+    v2.std.symbol_index.MentionDeclaringUnavailable => v2.compiler.resolve.KindDeclarationUnread
   }
 }
 
@@ -4278,36 +4330,22 @@ fn resolve_path_declares_node(ctx: ResolveContext, path: v2.std.qualified_name.Q
 }
 
 fn resolve_kind_variant_paths_optional(ctx: ResolveContext, declaration: v2.std.qualified_name.QualifiedName, kind: v2.std.node.Node) -> std.optional.Optional<std.types.List<v2.std.qualified_name.QualifiedName>> {
-  match v2.std.type_binder.type_binder_atom_identity_optional(n: kind) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: kind_name } =>
-      match v2.std.symbol_index.symbol_index_lexical_lookup_for(
-        index: ctx.namespace.symbol_index,
-        position: declaration,
-        name: kind_name,
-        required: std.occurrence_identity.TypeOccurrence
-      ) {
-        v2.std.symbol_index.LexicalHit { node: kind_decl, path: kind_binding } =>
-          match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: kind_binding) {
-            v2.std.symbol_index.MentionDeclaringUnavailable => std.optional.optional_absent()
-            v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => std.optional.optional_absent()
-            v2.std.symbol_index.MentionDeclaringUnique { declaring: kind_path } =>
-              match kind_decl.kind {
-                v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
-                  std.optional.optional_present(value: fold(kind_decl.children, init: std.algebra.Empty, f: fn(acc, e) {
-                    match e.label {
-                      v2.std.node.Authored { name: v } => std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_snoc(qn: kind_path, segment: v))
-                      v2.std.node.StructuralLabel { label: _ } => acc
-                      v2.std.node.Positional => acc
-                    }
-                  }))
-                v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
-                v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
-              }
-          }
-        v2.std.symbol_index.LexicalAmbiguous { candidates: _ } => std.optional.optional_absent()
-        v2.std.symbol_index.LexicalUnbound => std.optional.optional_absent()
+  match v2.compiler.resolve.resolve_kind_declaration(ctx: ctx, from: declaration, kind: kind) {
+    v2.compiler.resolve.KindDeclarationFound { path: kind_path, node: kind_decl } =>
+      match kind_decl.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+          std.optional.optional_present(value: fold(kind_decl.children, init: std.algebra.Empty, f: fn(acc, e) {
+            match e.label {
+              v2.std.node.Authored { name: v } => std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_snoc(qn: kind_path, segment: v))
+              v2.std.node.StructuralLabel { label: _ } => acc
+              v2.std.node.Positional => acc
+            }
+          }))
+        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
+    v2.compiler.resolve.KindDeclarationExcluded => std.optional.optional_absent()
+    v2.compiler.resolve.KindDeclarationUnread => std.optional.optional_absent()
   }
 }
 

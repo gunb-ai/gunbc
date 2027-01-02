@@ -76,3 +76,115 @@ fn ftk_unkinded_slot_forward() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.
 test fn a_parameter_forwarded_into_an_unkinded_slot_is_not_repudiated() -> Bool {
   ftk_accepts(o: ftk_unkinded_slot_forward())
 }
+
+fn ftk_forwarded_full_path_matching_kind() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Slot<b: p.Resolution>\n\ntype Forward<b: p.Resolution> = Slot<b>\n")
+}
+
+test fn a_forwarded_parameter_declared_by_a_full_path_kind_is_admitted() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_accepts(o: test.claim.forwarded_type_parameter_kind_witness.ftk_forwarded_full_path_matching_kind())
+}
+
+fn ftk_forwarded_full_path_of_another_sum() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Colour\n  = Red\n  | Blue\n\ntype Slot<b: p.Resolution>\n\ntype Forward<b: p.Colour> = Slot<b>\n")
+}
+
+test fn a_forwarded_parameter_declared_by_a_full_path_of_another_sum_refuses() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_refuses_with(o: test.claim.forwarded_type_parameter_kind_witness.ftk_forwarded_full_path_of_another_sum(), reason: ^resolve_reason_forwarded_parameter_kind_differs)
+}
+
+fn ftk_forwarded_full_path_with_a_foreign_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Colour\n  = Red\n  | Blue\n\ntype Slot<b: p.Resolution>\n\ntype Forward<b: p.Resolution> = Slot<b>\n\ntype Use = Forward<Red>\n")
+}
+
+test fn a_forwarded_variant_outside_a_full_path_kind_refuses() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_refuses_with(o: test.claim.forwarded_type_parameter_kind_witness.ftk_forwarded_full_path_with_a_foreign_variant(), reason: ^resolve_reason_type_argument_kind_not_inhabited)
+}
+
+fn ftk_forwarded_full_path_into_unkinded_slot() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Plain<t>\n\ntype Forward<b: p.Resolution> = Plain<b>\n")
+}
+
+test fn a_parameter_forwarded_from_a_full_path_kind_into_an_unkinded_slot_is_not_repudiated() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_accepts(o: test.claim.forwarded_type_parameter_kind_witness.ftk_forwarded_full_path_into_unkinded_slot())
+}
+
+fn ftk_application_full_path_kind_its_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Slot<b: p.Resolution>\n\ntype Use = Slot<Static>\n")
+}
+
+test fn a_kind_written_by_a_full_path_accepts_a_variant_of_that_kind() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_accepts(o: test.claim.forwarded_type_parameter_kind_witness.ftk_application_full_path_kind_its_variant())
+}
+
+fn ftk_application_full_path_kind_another_sums_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Colour\n  = Red\n  | Blue\n\ntype Slot<b: p.Resolution>\n\ntype Use = Slot<Red>\n")
+}
+
+test fn a_kind_written_by_a_full_path_refuses_a_variant_of_another_sum() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_refuses_with(o: test.claim.forwarded_type_parameter_kind_witness.ftk_application_full_path_kind_another_sums_variant(), reason: ^resolve_reason_type_argument_kind_not_inhabited)
+}
+
+data ftk_inner_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^forwarded_type_parameter_kind_witness_inner_artifact,
+  file_path: "src/v2/pilot/forwarded_parameter_kind_inner_pilot.dag"
+}
+
+fn ftk_assemble_two(first: String, second: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: first, fidelity: extdeps.communication.medium.Lossless },
+        artifact: test.claim.forwarded_type_parameter_kind_witness.ftk_artifact,
+        compilation_unit: ^forwarded_type_parameter_kind_cu,
+        source_root: v2.std.cross_tree.import_model.V2Tree
+      },
+      tail: std.algebra.Cons {
+        head: v2.compiler.source_authority.DagSourceReadWitness {
+          source: extdeps.communication.medium.Medium { carried: second, fidelity: extdeps.communication.medium.Lossless },
+          artifact: test.claim.forwarded_type_parameter_kind_witness.ftk_inner_artifact,
+          compilation_unit: ^forwarded_type_parameter_kind_inner_cu,
+          source_root: v2.std.cross_tree.import_model.V2Tree
+        },
+        tail: std.algebra.Empty
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn ftk_inner_source() -> String {
+  "module p.inner\n\ntype Resolution\n  = Static\n  | Pointer\n\n"
+}
+
+fn ftk_kind_by_a_half_path() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble_two(
+    first: "module p\n\ntype Slot<b: inner.Resolution>\n\ntype Use = Slot<p.inner.Static>\n",
+    second: test.claim.forwarded_type_parameter_kind_witness.ftk_inner_source()
+  )
+}
+
+test fn a_kind_written_by_a_half_path_refuses() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_refuses_with(o: test.claim.forwarded_type_parameter_kind_witness.ftk_kind_by_a_half_path(), reason: ^resolve_reason_unbound_symbol)
+}
+
+fn ftk_kind_full_path_in_another_module() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble_two(
+    first: "module p\n\ntype Slot<b: p.inner.Resolution>\n\ntype Use = Slot<p.inner.Static>\n",
+    second: test.claim.forwarded_type_parameter_kind_witness.ftk_inner_source()
+  )
+}
+
+test fn a_kind_written_by_a_full_path_in_another_module_is_admitted() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_accepts(o: test.claim.forwarded_type_parameter_kind_witness.ftk_kind_full_path_in_another_module())
+}
+
+fn ftk_forwarded_kind_naming_a_value() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_assemble(src: "module p\n\ndata Size: Int = 42\n\ntype Slot<b: Size>\n\ntype Forward<b: Size> = Slot<b>\n")
+}
+
+test fn a_forwarded_parameter_declared_of_a_value_name_refuses() -> Bool {
+  test.claim.forwarded_type_parameter_kind_witness.ftk_refuses_with(o: test.claim.forwarded_type_parameter_kind_witness.ftk_forwarded_kind_naming_a_value(), reason: ^resolve_reason_forwarded_parameter_kind_differs)
+}
