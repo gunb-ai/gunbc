@@ -6100,7 +6100,7 @@ fn emit_rust_iteration(need: extdeps.languages.rust.emit.RustElementDemand, rece
         }
         match extdeps.languages.rust.emit.rust_sequence_transform(method: name, demand: std.computation.ImmediateTraversal) {
           Present { value: spec } =>
-            return emit_rust_higher_order_method(downstream: downstream, ho_spec: spec, receiver: input, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            return v1.compiler.emit_rust.emit_rust_higher_order_method(downstream: downstream, ho_spec: spec, receiver: input, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           Absent => {}
         }
       Absent => {}
@@ -6435,7 +6435,7 @@ fn emit_rust_sort_by_method_call(receiver: v1.std.core.Node, args: List<v1.std.c
   v1.compiler.rust_render.rust_shared_wrap_ctor(inner_expr: concat("{ let mut __keyed: ", extdeps.languages.rust.emit.rust_sequence_buffer(demand: extdeps.languages.rust.emit.RustSortWorkspace), "<_> = ", iter_str, ".map(", decorate_param, " { let __k = (", sort_key_fn, ")(", e_clone, "); (__k, __e) }).collect(); __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0)); __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>() }"))
 }
 
-fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match args |> first {
     Present { value: a } =>
       match v1.std.core.arg_value(n: a).expr_data {
@@ -6444,7 +6444,7 @@ fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: ex
           let ps = v1.std.core.lambda_param_names_at(texpr: v1.std.core.arg_value(n: a), source_indices: scope.type_env.source_indices)
           let dag_name = match ps |> first { Present { value: n } => n  Absent => "__x" }
           let properties = if count(ps) == 1 && v1.compiler.rust_render.is_list_typed_expr(e: receiver, source_indices: scope.type_env.source_indices) && !set_contains(emit_info.owned_bindings, dag_name) && !v1.compiler.rust_render.cursor_name_in(names: emit_info.tco_cursor_params, name: dag_name) {
-            callback_properties(expr: bd, param: dag_name, env: scope.type_env)
+            v1.compiler.emit_rust.callback_properties(expr: bd, param: dag_name, env: scope.type_env)
           } else { std.computation.unknown_expression() }
           let can_collect = match ho_spec {
             extdeps.languages.rust.emit.RustTransform { demand: demand, yields: _ } => demand == std.computation.PublishedSequence
@@ -6455,13 +6455,13 @@ fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: ex
           } else { extdeps.languages.rust.emit.RustClosureBody }
           let plan = extdeps.languages.rust.emit.rust_traversal_plan(spec: ho_spec, callback: callback, properties: properties)
           let later_args = match plan.execution {
-            Present { value: std.computation.StreamOutputs } => concat(args, downstream)
+            std.optional.Present { value: std.computation.StreamOutputs } => concat(args, downstream)
             _ => args
           }
-          let iter_str = emit_rust_iteration(need: plan.input, receiver: receiver, downstream: later_args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          let iter_str = v1.compiler.emit_rust.emit_rust_iteration(need: plan.input, receiver: receiver, downstream: later_args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           let seed = v1.compiler.emit.seed_bindings(key: "iter", value: iter_str)
           match plan.execution {
-            Present { value: std.computation.CountInputs } => return render_rust_traversal(plan: plan, bindings: seed)
+            std.optional.Present { value: std.computation.CountInputs } => return v1.compiler.emit_rust.render_rust_traversal(plan: plan, bindings: seed)
             _ => {}
           }
           let lambda_scope = v1.compiler.rust_render.lambda_scope_from_children(scope: scope, params: ps, param_nodes: v1.std.core.arg_value(n: a).children |> skip(1))
@@ -6488,7 +6488,7 @@ fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: ex
               map_insert(bindings, "inner_iter", inner)
             _ => bindings
           }
-          return render_rust_traversal(plan: plan, bindings: complete)
+          return v1.compiler.emit_rust.render_rust_traversal(plan: plan, bindings: complete)
         _ => {}
       }
     Absent => {}
@@ -6497,14 +6497,14 @@ fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: ex
   let iter_str = emit_rust_iteration(need: extdeps.languages.rust.emit.RustNeedsValue, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let bindings = v1.compiler.emit.seed_bindings(key: "iter", value: iter_str) |> map_insert("arg", first_arg_str)
   let plan = extdeps.languages.rust.emit.rust_traversal_plan(spec: ho_spec, callback: extdeps.languages.rust.emit.RustFunctionReference, properties: std.computation.unknown_expression())
-  render_rust_traversal(plan: plan, bindings: bindings)
+  v1.compiler.emit_rust.render_rust_traversal(plan: plan, bindings: bindings)
 }
 
-fn render_rust_traversal(plan: extdeps.languages.rust.emit.RustTraversalPlan, bindings: Map<String, String>) -> String {
+fn render_rust_traversal(plan: extdeps.languages.rust.emit.RustTraversalPlan, bindings: std.types.Map<String, String>) -> String {
   let raw = v1.compiler.emit_core_support.apply_named_template(template: plan.template, bindings: bindings)
   match plan.execution {
-    Present { value: std.computation.PublishOutputs } => v1.compiler.rust_render.rust_sequence_result(demand: extdeps.languages.rust.emit.RustSequenceValue, raw: raw)
-    Present { value: std.computation.BufferOutputs } => v1.compiler.rust_render.rust_sequence_result(demand: extdeps.languages.rust.emit.RustImmediateTraversal, raw: raw)
+    std.optional.Present { value: std.computation.PublishOutputs } => v1.compiler.rust_render.rust_sequence_result(demand: extdeps.languages.rust.emit.RustSequenceValue, raw: raw)
+    std.optional.Present { value: std.computation.BufferOutputs } => v1.compiler.rust_render.rust_sequence_result(demand: extdeps.languages.rust.emit.RustImmediateTraversal, raw: raw)
     _ => raw
   }
 }
@@ -6628,7 +6628,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
             Present { value: producer } =>
               match extdeps.languages.rust.emit.rust_sequence_transform(method: producer, demand: retention) {
                 Present { value: spec } =>
-                  return emit_rust_higher_order_method(downstream: [], ho_spec: spec, receiver: v1.std.core.method_receiver(texpr: receiver), args: v1.std.core.method_arg_nodes(texpr: receiver), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+                  return v1.compiler.emit_rust.emit_rust_higher_order_method(downstream: [], ho_spec: spec, receiver: v1.std.core.method_receiver(texpr: receiver), args: v1.std.core.method_arg_nodes(texpr: receiver), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
                 Absent => {}
               }
             Absent => {}
@@ -6642,7 +6642,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       } else {
         match extdeps.languages.rust.emit.rust_higher_order_method(method: method_name) {
           Present { value: ho_spec } =>
-            emit_rust_higher_order_method(downstream: [], ho_spec: ho_spec, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            v1.compiler.emit_rust.emit_rust_higher_order_method(downstream: [], ho_spec: ho_spec, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           Absent =>
       if method_name == "get" {
         emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -6856,21 +6856,21 @@ fn rc_grouped_match_arm_strs(arms: List<v1.std.core.Node>, scope: v1.compiler.in
   folded.out
 }
 
-fn emit_rust_match_subject(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, rc_match: v1.compiler.rust_render.RcMatchAnalysis, cursor: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_match_subject(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, rc_match: v1.compiler.rust_render.RcMatchAnalysis, cursor: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let direct = rc_match.needs_deref && !rc_match.needs_option_deref && !rc_match.needs_rc_option_ref
   let value = if cursor != "" {
     concat(v1.compiler.rust_render.tco_base_name(param: cursor), ".clone()")
   } else if direct {
     match scrutinee.expr_data {
       v1.std.core.ExprFieldAccess { summary: summary } =>
-        emit_typed_field_access_as(base: v1.std.core.field_access_base(texpr: scrutinee), field: v1.std.core.field_access_field_at(texpr: scrutinee, source_indices: scope.type_env.source_indices), summary: summary, as_receiver: true, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        v1.compiler.emit_rust.emit_typed_field_access_as(base: v1.std.core.field_access_base(texpr: scrutinee), field: v1.std.core.field_access_field_at(texpr: scrutinee, source_indices: scope.type_env.source_indices), summary: summary, as_receiver: true, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       v1.std.core.ExprVar { binding_kind: _ } =>
-        let handle = emit_typed_expr_base(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        let handle = v1.compiler.emit_rust.emit_typed_expr_base(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
         concat(handle, ".as_ref()")
-      _ => emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+      _ => v1.compiler.emit_rust.emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
     }
   } else {
-    emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+    v1.compiler.emit_rust.emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   }
   if rc_match.needs_rc_option_ref {
     concat(value, ".as_ref()")
@@ -6897,21 +6897,21 @@ fn emit_typed_match(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, r
     _ => ""
   }
   if v1.compiler.rust_render.arms_are_freemonoid_coproduct(arms: arms, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
-    let scrut_str = emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+    let scrut_str = v1.compiler.emit_rust.emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
     return emit_native_freemonoid_match(scrut_str: scrut_str, arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
   let rc_match = analyze_rc_match(scrutinee: scrutinee, arms: arms, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices)
-  let scrut_str = emit_rust_match_subject(scrutinee: scrutinee, arms: arms, rc_match: rc_match, cursor: "", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(scrutinee: scrutinee, arms: arms, rc_match: rc_match, cursor: "", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let match_result_type = match arms |> first {
     Present { value: first_arm } => v1.compiler.infer_types.resolved_type(n: v1.std.core.arm_body(n: first_arm))
     Absent => v1.compiler.rust_render.type_variable_node(id: "match_result")
   }
   let arm_strs = if !rc_match.needs_rc_option_ref && !rc_match.needs_option_deref && !rc_match.needs_deref && v1.compiler.rust_render.has_string_lit_with_bind(arms: arms) && !v1.compiler.rust_render.all_arms_are_string_lit(arms: arms) {
     let sf_absent_arm_index = v1.compiler.infer_queries.match_unguarded_absent_arm_index(arm_nodes: arms)
-    arms |> enumerate |> map(pair => emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: true, scrutinee_unwrapped: false,
+    arms |> enumerate |> map(pair => v1.compiler.emit_rust.emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: true, scrutinee_unwrapped: false,
       present_binding: v1.compiler.infer_queries.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: scrutinee), arm_pattern: v1.std.core.arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: sf_absent_arm_index)))
   } else {
-    emit_typed_match_arm_strs(arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, scrut_rt: v1.compiler.infer_types.resolved_type(n: scrutinee), scrutinee_unwrapped: rc_match.needs_deref)
+    v1.compiler.emit_rust.emit_typed_match_arm_strs(arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, scrut_rt: v1.compiler.infer_types.resolved_type(n: scrutinee), scrutinee_unwrapped: rc_match.needs_deref)
   }
   concat("match ", scrut_str, " {\n", join(arm_strs, "\n"), "\n}")
 }
@@ -7988,12 +7988,12 @@ fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, fn_name: String, params
         let scrut_str = if on_cursor {
           concat(v1.compiler.rust_render.tco_base_name(param: cursor_of_scrutinee), ".clone()")
         } else {
-          emit_typed_expr(texpr: s, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+          v1.compiler.emit_rust.emit_typed_expr(texpr: s, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
         }
         emit_native_freemonoid_tco_match(scrut_str: scrut_str, cursor_param: cursor_of_scrutinee, arms: arm_list, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let rc_match = analyze_rc_match(scrutinee: s, arms: arm_list, scrut_type: tco_scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: frame.scope.type_env.source_indices)
-      let scrut_str = emit_rust_match_subject(scrutinee: s, arms: arm_list, rc_match: rc_match, cursor: cursor_of_scrutinee, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
+      let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(scrutinee: s, arms: arm_list, rc_match: rc_match, cursor: cursor_of_scrutinee, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       let absent_arm_index = v1.compiler.infer_queries.match_unguarded_absent_arm_index(arm_nodes: arm_list)
       let has_irrefutable = arm_list |> any(a => v1.std.core.match_pattern_is_irrefutable(pattern: v1.std.core.arm_pattern(n: a)))
       let arm_strs = if has_irrefutable {

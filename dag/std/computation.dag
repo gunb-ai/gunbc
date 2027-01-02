@@ -256,16 +256,16 @@ type SequenceExecution
   | CountInputs
   | CountOutputs
 
-fn sequence_execution(yields: SequenceYield, demand: SequenceDemand, properties: ExpressionProperties) -> SequenceExecution {
-  let skippable = can_skip_or_reorder(properties: properties)
+fn sequence_execution(yields: std.computation.SequenceYield, demand: std.computation.SequenceDemand, properties: std.computation.ExpressionProperties) -> std.computation.SequenceExecution {
+  let skippable = std.computation.can_skip_or_reorder(properties: properties)
   match demand {
-    PublishedSequence => PublishOutputs
-    ImmediateTraversal => if skippable { StreamOutputs } else { BufferOutputs }
-    FirstOutput => if skippable { StopAtFirst } else { RetainFirst }
-    OutputCount => if yields == MappedValue && skippable { CountInputs } else { CountOutputs }
+    std.computation.PublishedSequence => std.computation.PublishOutputs
+    std.computation.ImmediateTraversal => if skippable { std.computation.StreamOutputs } else { std.computation.BufferOutputs }
+    std.computation.FirstOutput => if skippable { std.computation.StopAtFirst } else { std.computation.RetainFirst }
+    std.computation.OutputCount => if yields == std.computation.MappedValue && skippable { std.computation.CountInputs } else { std.computation.CountOutputs }
   }
 }
 
-fn sequence_can_inspect_input(yields: SequenceYield, execution: SequenceExecution, properties: ExpressionProperties) -> Bool {
-  execution == CountInputs || (can_inspect_input(properties: properties) && (yields != MatchingInput || execution == CountOutputs))
+fn sequence_can_inspect_input(yields: std.computation.SequenceYield, execution: std.computation.SequenceExecution, properties: std.computation.ExpressionProperties) -> Bool {
+  execution == std.computation.CountInputs || (std.computation.can_inspect_input(properties: properties) && (yields != std.computation.MatchingInput || execution == std.computation.CountOutputs))
 }

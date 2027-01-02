@@ -675,20 +675,20 @@ fn rust_scalar_demand(method: String) -> std.optional.Optional<std.computation.S
   else { std.optional.Absent }
 }
 
-fn rust_sequence_transform(method: String, demand: std.computation.SequenceDemand) -> std.optional.Optional<HigherOrderMethodSpec> {
+fn rust_sequence_transform(method: String, demand: std.computation.SequenceDemand) -> std.optional.Optional<extdeps.languages.rust.emit.HigherOrderMethodSpec> {
   if method == "map" {
-    std.optional.Present { value: RustTransform { yields: std.computation.MappedValue, demand } }
+    std.optional.Present { value: extdeps.languages.rust.emit.RustTransform { yields: std.computation.MappedValue, demand } }
   } else if method == "filter" {
-    std.optional.Present { value: RustTransform { yields: std.computation.MatchingInput, demand } }
+    std.optional.Present { value: extdeps.languages.rust.emit.RustTransform { yields: std.computation.MatchingInput, demand } }
   } else if method == "flat_map" {
-    std.optional.Present { value: RustTransform { yields: std.computation.InnerValues, demand } }
+    std.optional.Present { value: extdeps.languages.rust.emit.RustTransform { yields: std.computation.InnerValues, demand } }
   } else { std.optional.Absent }
 }
 
-fn rust_higher_order_method(method: String) -> std.optional.Optional<HigherOrderMethodSpec> {
-  if method == "any" { std.optional.Present { value: RustAny } }
-  else if method == "all" { std.optional.Present { value: RustAll } }
-  else { rust_sequence_transform(method: method, demand: std.computation.PublishedSequence) }
+fn rust_higher_order_method(method: String) -> std.optional.Optional<extdeps.languages.rust.emit.HigherOrderMethodSpec> {
+  if method == "any" { std.optional.Present { value: extdeps.languages.rust.emit.RustAny } }
+  else if method == "all" { std.optional.Present { value: extdeps.languages.rust.emit.RustAll } }
+  else { extdeps.languages.rust.emit.rust_sequence_transform(method: method, demand: std.computation.PublishedSequence) }
 }
 
 type RustElementDemand
@@ -724,42 +724,42 @@ fn rust_eager_loop(yields: std.computation.SequenceYield, init: String, retain: 
 
 type RustCallbackForm = RustFunctionReference | RustClosureBody | RustLoopBody
 
-fn rust_transform_template(yields: std.computation.SequenceYield, execution: std.computation.SequenceExecution, callback: RustCallbackForm) -> String {
-  let inline = callback != RustFunctionReference
+fn rust_transform_template(yields: std.computation.SequenceYield, execution: std.computation.SequenceExecution, callback: extdeps.languages.rust.emit.RustCallbackForm) -> String {
+  let inline = callback != extdeps.languages.rust.emit.RustFunctionReference
   match execution {
-    std.computation.StreamOutputs => rust_adapter(yields: yields, inline: inline)
-    std.computation.StopAtFirst => concat(rust_adapter(yields: yields, inline: inline), ".next()")
+    std.computation.StreamOutputs => extdeps.languages.rust.emit.rust_adapter(yields: yields, inline: inline)
+    std.computation.StopAtFirst => concat(extdeps.languages.rust.emit.rust_adapter(yields: yields, inline: inline), ".next()")
     std.computation.CountInputs => "(\{iter\}.count() as i64)"
     std.computation.CountOutputs =>
-      if inline { rust_eager_loop(yields: yields, init: "0i64", retain: "let _ = \{value\}; __result += 1;") }
-      else { concat("(", rust_adapter(yields: yields, inline: inline), ".count() as i64)") }
+      if inline { extdeps.languages.rust.emit.rust_eager_loop(yields: yields, init: "0i64", retain: "let _ = \{value\}; __result += 1;") }
+      else { concat("(", extdeps.languages.rust.emit.rust_adapter(yields: yields, inline: inline), ".count() as i64)") }
     std.computation.RetainFirst =>
-      if inline { rust_eager_loop(yields: yields, init: "std::option::Option::None", retain: "__result = __result.or(std::option::Option::Some(\{value\}));") }
-      else { concat(rust_adapter(yields: yields, inline: inline), ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))") }
+      if inline { extdeps.languages.rust.emit.rust_eager_loop(yields: yields, init: "std::option::Option::None", retain: "__result = __result.or(std::option::Option::Some(\{value\}));") }
+      else { concat(extdeps.languages.rust.emit.rust_adapter(yields: yields, inline: inline), ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))") }
     _ =>
-      let buffer = rust_sequence_buffer(demand: if execution == std.computation.PublishOutputs { RustSequenceValue } else { RustImmediateTraversal })
-      if inline && (callback == RustLoopBody || execution != std.computation.PublishOutputs) { rust_eager_loop(yields: yields, init: concat(buffer, "::new()"), retain: "__result.push(\{value\});") }
-      else { concat(rust_adapter(yields: yields, inline: inline), ".collect::<", buffer, "<_>>()") }
+      let buffer = extdeps.languages.rust.emit.rust_sequence_buffer(demand: if execution == std.computation.PublishOutputs { extdeps.languages.rust.emit.RustSequenceValue } else { extdeps.languages.rust.emit.RustImmediateTraversal })
+      if inline && (callback == extdeps.languages.rust.emit.RustLoopBody || execution != std.computation.PublishOutputs) { extdeps.languages.rust.emit.rust_eager_loop(yields: yields, init: concat(buffer, "::new()"), retain: "__result.push(\{value\});") }
+      else { concat(extdeps.languages.rust.emit.rust_adapter(yields: yields, inline: inline), ".collect::<", buffer, "<_>>()") }
   }
 }
 
-fn rust_traversal_plan(spec: HigherOrderMethodSpec, callback: RustCallbackForm, properties: std.computation.ExpressionProperties) -> RustTraversalPlan {
+fn rust_traversal_plan(spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, callback: extdeps.languages.rust.emit.RustCallbackForm, properties: std.computation.ExpressionProperties) -> extdeps.languages.rust.emit.RustTraversalPlan {
   match spec {
-    RustTransform { yields: yields, demand: demand } =>
+    extdeps.languages.rust.emit.RustTransform { yields: yields, demand: demand } =>
       let execution = std.computation.sequence_execution(yields: yields, demand: demand, properties: properties)
       let inspect = std.computation.sequence_can_inspect_input(yields: yields, execution: execution, properties: properties)
-      RustTraversalPlan {
-        input: if inspect { RustCanInspect } else { RustNeedsValue },
+      extdeps.languages.rust.emit.RustTraversalPlan {
+        input: if inspect { extdeps.languages.rust.emit.RustCanInspect } else { extdeps.languages.rust.emit.RustNeedsValue },
         execution: std.optional.Present { value: execution },
-        template: rust_transform_template(yields: yields, execution: execution, callback: callback)
+        template: extdeps.languages.rust.emit.rust_transform_template(yields: yields, execution: execution, callback: callback)
       }
-    RustAny => RustTraversalPlan {
-      input: RustNeedsValue, execution: none,
-      template: if callback == RustLoopBody { "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}" } else if callback == RustClosureBody { "\{iter\}.any(|\{param\}| \{body\})" } else { "\{iter\}.any(\{arg\})" }
+    extdeps.languages.rust.emit.RustAny => extdeps.languages.rust.emit.RustTraversalPlan {
+      input: extdeps.languages.rust.emit.RustNeedsValue, execution: none,
+      template: if callback == extdeps.languages.rust.emit.RustLoopBody { "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}" } else if callback == extdeps.languages.rust.emit.RustClosureBody { "\{iter\}.any(|\{param\}| \{body\})" } else { "\{iter\}.any(\{arg\})" }
     }
-    RustAll => RustTraversalPlan {
-      input: RustNeedsValue, execution: none,
-      template: if callback == RustLoopBody { "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}" } else if callback == RustClosureBody { "\{iter\}.all(|\{param\}| \{body\})" } else { "\{iter\}.all(\{arg\})" }
+    extdeps.languages.rust.emit.RustAll => extdeps.languages.rust.emit.RustTraversalPlan {
+      input: extdeps.languages.rust.emit.RustNeedsValue, execution: none,
+      template: if callback == extdeps.languages.rust.emit.RustLoopBody { "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}" } else if callback == extdeps.languages.rust.emit.RustClosureBody { "\{iter\}.all(|\{param\}| \{body\})" } else { "\{iter\}.all(\{arg\})" }
     }
   }
 }
