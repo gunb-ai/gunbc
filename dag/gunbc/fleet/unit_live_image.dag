@@ -257,7 +257,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
               unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: b.output_digest.hex)),
               ", measured at ",
               to_string(std.measure.byte_size_count(b: m.size)),
-              " bytes; it is admitted by digest, and no location is needed.",
+              " bytes.",
             ], "")
           } else {
             join([
@@ -266,7 +266,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
               b.build_key as String,
               " stands as ",
               unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: b.output_digest.hex)),
-              ", but its size was measured at another file than the published one; staging would refuse it and nothing is admitted.",
+              ", but its size was measured at another file than the published one.",
             ], "")
           }
         gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
@@ -278,7 +278,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
             unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: b.output_digest.hex)),
             ", but its size could not be read: ",
             r,
-            "; staging would refuse it and nothing is admitted.",
+            ".",
           ], "")
       }
     AnotherUnitImage { unit: u, asked_build_key: a, found: f } =>
@@ -288,7 +288,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
         a as String,
         ", the file answers build key ",
         f.build_key as String,
-        ". Nothing is admitted.",
+        ".",
       ], "")
     NotBuiltYet { unit: u, asked_build_key: a, room: r } =>
       join([
@@ -297,7 +297,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
         a as String,
         " has been built yet; ",
         unit_live_image_room_sentence(room: r),
-        ". Nothing was written.",
+        ".",
       ], "")
     RecordedImageGone { unit: u, asked_build_key: a, recorded: d } =>
       join([
@@ -306,7 +306,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
         a as String,
         " stands and names the ",
         unit_live_image_digest_sentence(digest: d),
-        ", but no such file is where the record points. Nothing was rebuilt and nothing is admitted.",
+        ", but no such file is where the record points.",
       ], "")
     RecordDisagrees { unit: u, asked_build_key: a, recorded: r, observed: o } =>
       join([
@@ -317,7 +317,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
         unit_live_image_digest_sentence(digest: r),
         " and the file there answers the ",
         unit_live_image_digest_sentence(digest: o),
-        ". Nothing is admitted.",
+        ".",
       ], "")
     CannotSee { unit: u, asked_build_key: a, why: w } =>
       match w {
@@ -328,7 +328,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
             a as String,
             " names <",
             t as String,
-            ">, which is not a SHA-256 digest. Nothing is admitted.",
+            ">, which is not a SHA-256 digest.",
           ], "")
         FileAnswersNoDigest { file_text: t } =>
           join([
@@ -337,7 +337,7 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
             a as String,
             " answers <",
             t as String,
-            ">, which is not a SHA-256 digest. Nothing is admitted.",
+            ">, which is not a SHA-256 digest.",
           ], "")
         ResolutionUnreadable { resolution: SeededImageUnobservable { reason: r } } =>
           join([
@@ -346,14 +346,14 @@ fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> St
             a as String,
             " could not be read: ",
             r,
-            ". Nothing is admitted.",
+            ".",
           ], "")
         ResolutionUnreadable { resolution: _ } =>
           join([
             u.machine as String,
             ": the standing image for build key ",
             a as String,
-            " came back in an answer this command does not know. Nothing is admitted.",
+            " came back in an answer this command does not know.",
           ], "")
       }
   }
@@ -403,14 +403,29 @@ fn unit_live_image_build(unit: UnitLiveImageUnit, input: extdeps.provisioning.ub
   }
 }
 
+fn unit_live_image_publication_sentence(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> String {
+  match publication {
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: _, path: _, work: _, staging_residue: _, size: _ } =>
+      "the image was built on the export host"
+    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: _, size: _ } =>
+      "the image already stood on the export host"
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } =>
+      "the image was built on the export host and its derivation record was not written, so nothing is admitted"
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } =>
+      join(["the image was not published on the export host: ", r], "")
+  }
+}
+
 fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
   match answer {
-    UnitLiveImageBuild { unit: u, publication: _, receipt: rec } =>
+    UnitLiveImageBuild { unit: u, publication: pub, receipt: rec } =>
       match rec {
         std.optional.Present { value: r } =>
           join([
             u.machine as String,
-            ": image built with build key ",
+            ": ",
+            unit_live_image_publication_sentence(publication: pub),
+            " with build key ",
             r.build_key as String,
             ", ",
             unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: r.digest.hex)),
@@ -421,7 +436,9 @@ fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
         std.optional.Absent =>
           join([
             u.machine as String,
-            ": the image was built and no receipt was issued for it; nothing is admitted.",
+            ": ",
+            unit_live_image_publication_sentence(publication: pub),
+            " and no receipt was issued for it, so nothing is admitted.",
           ], "")
       }
   }
@@ -794,7 +811,7 @@ fn unit_live_image_stage(
 
 fn unit_live_image_stage_text(stage: UnitLiveImageStage) -> String {
   match stage {
-    NothingStaged { observation: o } => unit_live_image_observation_text(observation: o)
+    NothingStaged { observation: o } => join([unit_live_image_observation_text(observation: o), " Nothing was written."], "")
     SshContextForTheEdgeRefused { preparation: gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: reason } } =>
       join(["The secure shell context for the export host and the edge was not ready: ", reason, ". Nothing was read, built, copied or staged."], "")
     SshContextForTheEdgeRefused { preparation: gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: _, receipt: _ } } =>
@@ -820,15 +837,55 @@ fn unit_live_image_stage_observation(stage: UnitLiveImageStage) -> UnitLiveImage
   }
 }
 
+fn unit_live_image_observe_refusal_sentence(observation: UnitLiveImageObservation) -> String {
+  match observation {
+    StandingImage { unit: _, built: _, path: _, size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } } =>
+      "the size of the standing image was measured at another file than the published one, so nothing is admitted."
+    StandingImage { unit: _, built: _, path: _, size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } } =>
+      "the size of the standing image could not be read, so nothing is admitted."
+    ConsoleSpeedMissing { unit: _ } => ""
+    ConsoleSpeedRefusedOnTheRow { unit: _, answer: _ } => ""
+    ImagePlanRefused { unit: _, why: _ } => ""
+    _ => "no image with this build key was read standing at its own path with a size measured there, so nothing is admitted."
+  }
+}
+
 fn unit_live_image_observe_exit(stage: UnitLiveImageStage) -> std.process.ProcessExit {
   match unit_live_image_stage_observation(stage: stage) {
     std.optional.Present { value: StandingImage { unit: _, built: _, path: p, size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } } } =>
       if (m.path as String) == (p as String) {
         std.process.ExitSuccess
       } else {
-        std.process.exit_failure(reason: unit_live_image_stage_text(stage: stage))
+        std.process.exit_failure(reason: unit_live_image_observe_failure_text(stage: stage))
       }
-    _ => std.process.exit_failure(reason: unit_live_image_stage_text(stage: stage))
+    std.optional.Present { value: _ } => std.process.exit_failure(reason: unit_live_image_observe_failure_text(stage: stage))
+    std.optional.Absent => std.process.exit_failure(reason: unit_live_image_stage_text(stage: stage))
+  }
+}
+
+fn unit_live_image_observe_failure_text(stage: UnitLiveImageStage) -> String {
+  let tail = match unit_live_image_stage_observation(stage: stage) {
+    std.optional.Present { value: o } => unit_live_image_observe_refusal_sentence(observation: o)
+    std.optional.Absent => ""
+  }
+  if tail == "" {
+    unit_live_image_stage_text(stage: stage)
+  } else {
+    join([unit_live_image_stage_text(stage: stage), " ", tail], "")
+  }
+}
+
+fn unit_live_image_stage_attempt(plan: UnitLiveImageStagePlan, attempt_raw: std.types.NonEmptyStr, mode: UnitLiveImageStagingMode) -> UnitLiveImageStage {
+  match unit_live_image_image_plan(unit: plan.unit, baked: plan.baked) {
+    PlanStoppedBeforeAnyCommand { observation: stopped } => NothingStaged { observation: stopped }
+    PlanReadyToRead { input: input } =>
+      unit_live_image_stage(
+        plan: plan,
+        input: input,
+        mode: mode,
+        preparation: gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: attempt_raw),
+        admission: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host),
+      )
   }
 }
 

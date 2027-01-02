@@ -24,27 +24,22 @@ fn supermicro_h11ssl_unit4_plan() -> gunbc.fleet.unit_live_image.UnitLiveImageSt
   }
 }
 
-fn supermicro_h11ssl_unit4_stage(mode: gunbc.fleet.unit_live_image.UnitLiveImageStagingMode) -> gunbc.fleet.unit_live_image.UnitLiveImageStage {
-  let plan = supermicro_h11ssl_unit4_plan()
-  match gunbc.fleet.unit_live_image.unit_live_image_image_plan(unit: plan.unit, baked: plan.baked) {
-    gunbc.fleet.unit_live_image.PlanStoppedBeforeAnyCommand { observation: stopped } => gunbc.fleet.unit_live_image.NothingStaged { observation: stopped }
-    gunbc.fleet.unit_live_image.PlanReadyToRead { input: input } =>
-      gunbc.fleet.unit_live_image.unit_live_image_stage(
-        plan: plan,
-        input: input,
-        mode: mode,
-        preparation: gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw),
-        admission: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host),
-      )
-  }
-}
-
 fn supermicro_h11ssl_unit4_observe_wet() -> std.process.ProcessExit {
-  gunbc.fleet.unit_live_image.unit_live_image_observe_exit(stage: supermicro_h11ssl_unit4_stage(mode: gunbc.fleet.unit_live_image.ObserveOnly))
+  gunbc.fleet.unit_live_image.unit_live_image_observe_exit(
+    stage: gunbc.fleet.unit_live_image.unit_live_image_stage_attempt(
+      plan: supermicro_h11ssl_unit4_plan(),
+      attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw,
+      mode: gunbc.fleet.unit_live_image.ObserveOnly,
+    ),
+  )
 }
 
 fn supermicro_h11ssl_unit4_stage_wet() -> std.process.ProcessExit {
-  let stage = supermicro_h11ssl_unit4_stage(mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  let stage = gunbc.fleet.unit_live_image.unit_live_image_stage_attempt(
+    plan: supermicro_h11ssl_unit4_plan(),
+    attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw,
+    mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge,
+  )
   if gunbc.fleet.unit_live_image.unit_live_image_staging_holds(stage: stage) {
     std.process.ExitSuccess
   } else {
