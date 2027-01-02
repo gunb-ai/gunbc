@@ -1,0 +1,243 @@
+module test.claim.machine_intake.sol_release_answer_witness
+
+data answer_tmp_template: String = "/tmp/gunbc_sol_answer.XXXXXX"
+
+data refused_stderr_text: String = "Error: Unable to establish IPMI v2 / RMCP+ session"
+
+data refused_exit_code: Int = 22
+
+data start_refusal_reason: String = "mtcollins1 boot: SOL collector not established: the hold could not start it (exit 1)"
+
+data still_held_outcome: gunbc.machine_intake.sol_capture.SolReleaseOutcome = gunbc.machine_intake.sol_capture.SolReleaseStillHeld
+
+data no_record_outcome: gunbc.machine_intake.sol_capture.SolReleaseOutcome = gunbc.machine_intake.sol_capture.SolReleaseNoRecord
+
+fn answer_dir() -> String {
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: answer_tmp_template).path
+}
+
+fn capture_in(dir: String) -> String {
+  concat(dir, "/capture")
+}
+
+fn answer_content(capture_path: String) -> String {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_release_answer.sol_release_answer_path(capture_path: capture_path))
+  if r.success { r.content } else { "" }
+}
+
+fn events_content(capture_path: String) -> String {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
+  if r.success { r.content } else { "" }
+}
+
+fn cleanup(dir: String) -> Bool {
+  extdeps.shell.shell.Remove.RecursiveForce(path: dir).success
+}
+
+fn refused_answer() -> gunbc.machine_intake.sol_release_answer.SolReleaseAnswer {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAnswerRefused { exit_code: refused_exit_code, stderr_text: refused_stderr_text }
+}
+
+fn unanswered_answer() -> gunbc.machine_intake.sol_release_answer.SolReleaseAnswer {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAnswerUnanswered
+}
+
+fn refused_attempt(recorded: Bool) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Present { value: refused_answer() }, answer_recorded: recorded }
+}
+
+fn unanswered_attempt(recorded: Bool) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Present { value: unanswered_answer() }, answer_recorded: recorded }
+}
+
+fn released_attempt(recorded: Bool) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Absent, answer_recorded: recorded }
+}
+
+fn unissued_attempt() -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
+  gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: false, answer: std.optional.Absent, answer_recorded: true }
+}
+
+fn refused_start() -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: start_refusal_reason }
+}
+
+fn reason_of(exit: std.process.ProcessExit) -> String {
+  match exit {
+    std.process.ExitFailure { code: _, reason: r } => r
+    std.process.ExitSuccess => ""
+  }
+}
+
+test fn a_refused_deactivation_answers_with_its_exit_code_and_the_tool_s_reason() -> Bool {
+  match gunbc.machine_intake.sol_release_answer.sol_release_answer_of(exit_code: refused_exit_code, stderr_text: refused_stderr_text) {
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerRefused { exit_code: c, stderr_text: t } => c == refused_exit_code && t == refused_stderr_text
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerUnanswered => false
+  }
+}
+
+test fn a_deactivation_that_answered_with_nothing_to_say_is_unanswered() -> Bool {
+  match gunbc.machine_intake.sol_release_answer.sol_release_answer_of(exit_code: refused_exit_code, stderr_text: "") {
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerRefused { exit_code: _, stderr_text: _ } => false
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerUnanswered => true
+  }
+}
+
+test fn a_deactivation_that_reported_no_failure_is_unanswered() -> Bool {
+  match gunbc.machine_intake.sol_release_answer.sol_release_answer_of(exit_code: 0, stderr_text: refused_stderr_text) {
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerRefused { exit_code: _, stderr_text: _ } => false
+    gunbc.machine_intake.sol_release_answer.SolReleaseAnswerUnanswered => true
+  }
+}
+
+test fn the_text_of_a_refused_answer_carries_the_head_the_exit_code_and_the_reason() -> Bool {
+  let t = gunbc.machine_intake.sol_release_answer.sol_release_answer_text(answer: refused_answer())
+  t.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_refused_head)
+    && t.contains(substring: "22")
+    && t.contains(substring: refused_stderr_text)
+}
+
+test fn the_text_of_an_unanswered_answer_says_only_that_it_was_unanswered() -> Bool {
+  gunbc.machine_intake.sol_release_answer.sol_release_answer_text(answer: unanswered_answer()) == gunbc.machine_intake.sol_release_answer.sol_release_unanswered_text
+}
+
+test fn a_refused_answer_is_written_beside_the_capture_with_the_text_that_explains_it() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let written = gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: cap, answer: refused_answer())
+  let kept = answer_content(capture_path: cap) == gunbc.machine_intake.sol_release_answer.sol_release_answer_text(answer: refused_answer())
+  written && kept && cleanup(dir: dir)
+}
+
+test fn an_unanswered_answer_is_written_beside_the_capture_with_the_text_that_explains_it() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let written = gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: cap, answer: unanswered_answer())
+  let kept = answer_content(capture_path: cap) == gunbc.machine_intake.sol_release_answer.sol_release_unanswered_text
+  written && kept && cleanup(dir: dir)
+}
+
+test fn a_released_deactivation_overwrites_the_refusal_it_followed() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let _first = gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: cap, answer: refused_answer())
+  let stale = answer_content(capture_path: cap).contains(substring: refused_stderr_text)
+  let second = gunbc.machine_intake.sol_release_answer.sol_release_answer_released(capture_path: cap)
+  let cleared = answer_content(capture_path: cap) == gunbc.machine_intake.sol_release_answer.sol_release_released_text
+  stale && second && cleared && !(answer_content(capture_path: cap).contains(substring: refused_stderr_text)) && cleanup(dir: dir)
+}
+
+test fn the_answer_lies_beside_the_capture_and_nothing_else_is_written() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let _bound = extdeps.filesystem.filesystem_io.Filesystem.Write(path: cap, content: "").success
+  let written = gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: cap, answer: refused_answer())
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let names = listed.entries.split(delimiter: "\n").filter(e => e != "")
+  let holds_the_capture = std.algebra.length(xs: names.filter(n => n == "capture")) == 1
+  let holds_the_answer = std.algebra.length(xs: names.filter(n => n == "capture.deactivate-answer")) == 1
+  let holds_nothing_else = std.algebra.length(xs: names) == 2
+  written && listed.success && holds_the_capture && holds_the_answer && holds_nothing_else && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_after_a_refused_deactivation_names_the_answer_before_it() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: refused_attempt(recorded: true), capture_path: cap)
+  let r = reason_of(exit: named)
+  let told = r.contains(substring: start_refusal_reason)
+    && r.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_refused_head)
+    && r.contains(substring: refused_stderr_text)
+    && r.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_answer_path(capture_path: cap))
+  let kept_code = match named { std.process.ExitFailure { code: c, reason: _ } => c == 1 std.process.ExitSuccess => false }
+  told && kept_code && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_after_an_unanswered_deactivation_names_the_answer_before_it() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: unanswered_attempt(recorded: true), capture_path: cap)
+  let r = reason_of(exit: named)
+  let told = r.contains(substring: start_refusal_reason)
+    && r.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_unanswered_text)
+    && r.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_answer_path(capture_path: cap))
+  told && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_after_a_released_deactivation_says_nothing_about_the_deactivation() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: released_attempt(recorded: true), capture_path: cap)
+  let silent = reason_of(exit: named) == start_refusal_reason
+  silent && cleanup(dir: dir)
+}
+
+test fn a_start_that_succeeded_after_a_refused_deactivation_is_left_as_it_is() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, attempt: refused_attempt(recorded: true), capture_path: cap)
+  let kept = match named { std.process.ExitSuccess => true std.process.ExitFailure { code: _, reason: _ } => false }
+  kept && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_whose_answer_could_not_be_written_says_that_it_was_not_written() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: refused_attempt(recorded: false), capture_path: cap)
+  let r = reason_of(exit: named)
+  let told = r.contains(substring: "could not be written") && r.contains(substring: refused_stderr_text)
+  told && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_after_a_release_that_left_no_answer_says_that_none_was_left() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: released_attempt(recorded: false), capture_path: cap)
+  let r = reason_of(exit: named)
+  let told = r.contains(substring: "left no deactivation answer") && r.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_answer_path(capture_path: cap))
+  told && cleanup(dir: dir)
+}
+
+test fn the_start_refusal_after_a_release_that_issued_nothing_says_nothing_about_a_deactivation() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let named = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: refused_start(), attempt: unissued_attempt(), capture_path: cap)
+  let silent = reason_of(exit: named) == start_refusal_reason
+  silent && cleanup(dir: dir)
+}
+
+test fn the_release_record_names_the_deactivation_answer_beside_the_outcome() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let recorded = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: cap, outcome: still_held_outcome, attempt: refused_attempt(recorded: true))
+  let c = events_content(capture_path: cap)
+  let told = c.contains(substring: gunbc.machine_intake.sol_capture.sol_workflow_event_prefix)
+    && c.contains(substring: gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: still_held_outcome))
+    && c.contains(substring: refused_stderr_text)
+    && c.contains(substring: gunbc.machine_intake.sol_release_answer.sol_release_answer_path(capture_path: cap))
+  recorded && told && cleanup(dir: dir)
+}
+
+test fn the_release_record_of_a_clean_deactivation_names_no_answer() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let recorded = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: cap, outcome: no_record_outcome, attempt: released_attempt(recorded: true))
+  let c = events_content(capture_path: cap)
+  let told = c.contains(substring: gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: no_record_outcome))
+    && !(c.contains(substring: "deactivate"))
+  recorded && told && cleanup(dir: dir)
+}
+
+test fn the_release_record_keeps_the_events_that_came_before_it() -> Bool {
+  let dir = answer_dir()
+  let cap = capture_in(dir: dir)
+  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: cap)
+  let _earlier = extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, "deactivate requested by this run's teardown\n")).success
+  let recorded = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: cap, outcome: no_record_outcome, attempt: refused_attempt(recorded: true))
+  let c = events_content(capture_path: cap)
+  let lines = c.split(delimiter: "\n").filter(e => e != "")
+  let both_kept = std.algebra.length(xs: lines) == 2
+    && std.algebra.at(xs: lines, index: 0).contains(substring: "deactivate requested by this run's teardown")
+    && std.algebra.at(xs: lines, index: 1).contains(substring: refused_stderr_text)
+  recorded && both_kept && cleanup(dir: dir)
+}
