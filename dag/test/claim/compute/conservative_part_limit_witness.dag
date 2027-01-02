@@ -1,0 +1,137 @@
+module test.claim.compute.conservative_part_limit_witness
+
+
+data every_part: std.types.List<gunbc.compute.part_temperature_limit.HeatedPart> = [
+  gunbc.compute.part_temperature_limit.HeatedProcessor,
+  gunbc.compute.part_temperature_limit.HeatedMemory,
+  gunbc.compute.part_temperature_limit.HeatedRegulator,
+  gunbc.compute.part_temperature_limit.HeatedAccelerator,
+  gunbc.compute.part_temperature_limit.HeatedStorage,
+  gunbc.compute.part_temperature_limit.HeatedNetworkController,
+  gunbc.compute.part_temperature_limit.HeatedBoard,
+]
+
+data unread: std.types.NonEmptyStr = "witness: unread"
+
+data new_host: gunbc.fleet.fleet_intent.ComputeHost = gunbc.fleet.fleet_intent.ComputeHost {
+  identity: "host-000000",
+  baseboard: std.optional.Absent,
+  processors: [],
+  memory: [],
+  storage: [],
+  network_interfaces: [],
+}
+
+fn cited(celsius: Int) -> extdeps.cited_field.RowField<std.measure.Celsius> {
+  extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: celsius),
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.authority },
+  }
+}
+
+fn uncited(celsius: Int) -> extdeps.cited_field.RowField<std.measure.Celsius> {
+  extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: celsius),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: unread },
+  }
+}
+
+fn seen(celsius: Int) -> extdeps.cited_field.RowField<std.measure.Celsius> {
+  extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: celsius),
+    standing: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_ground(),
+  }
+}
+
+fn default_of(part: gunbc.compute.part_temperature_limit.HeatedPart) -> Int {
+  std.measure.celsius_count(c: gunbc.compute.part_temperature_limit.conservative_part_temperature(part: part))
+}
+
+fn is_stated(limit: gunbc.compute.part_temperature_limit.PartTemperatureLimit, celsius: Int) -> Bool {
+  match limit {
+    gunbc.compute.part_temperature_limit.StatedPartLimit { limit: c } => std.measure.celsius_count(c: c) == celsius
+    gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: _, read_obligation: _ } => false
+  }
+}
+
+fn is_conservative(limit: gunbc.compute.part_temperature_limit.PartTemperatureLimit, celsius: Int) -> Bool {
+  match limit {
+    gunbc.compute.part_temperature_limit.StatedPartLimit { limit: _ } => false
+    gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: c, read_obligation: o } => std.measure.celsius_count(c: c) == celsius && (o as String) != ""
+  }
+}
+
+test fn a_missing_limit_gets_the_default_of_its_kind_and_says_what_to_read() -> Bool {
+  all(every_part, p => match gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: extdeps.cited_field.NeedsReading { read_obligation: unread }) {
+    gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: c, read_obligation: o } => std.measure.celsius_count(c: c) == default_of(part: p) && o == unread
+    gunbc.compute.part_temperature_limit.StatedPartLimit { limit: _ } => false
+  })
+}
+
+test fn a_cited_limit_replaces_the_default_whether_higher_or_lower() -> Bool {
+  all(every_part, p =>
+    is_stated(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: cited(celsius: default_of(part: p) + 10)), celsius: default_of(part: p) + 10)
+      && is_stated(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: cited(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
+}
+
+test fn an_uncited_figure_never_raises_the_default_but_lowers_it() -> Bool {
+  all(every_part, p =>
+    is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: uncited(celsius: default_of(part: p) + 10)), celsius: default_of(part: p))
+      && is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: uncited(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
+}
+
+test fn a_limit_only_seen_on_a_machine_never_raises_the_default() -> Bool {
+  all(every_part, p =>
+    is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) + 10)), celsius: default_of(part: p))
+      && is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
+}
+
+test fn a_sensors_own_limit_applies_by_the_same_rule() -> Bool {
+  let default = gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: std.measure.celsius(count: 80), read_obligation: unread }
+  let known = gunbc.compute.part_temperature_limit.StatedPartLimit { limit: std.measure.celsius(count: 90) }
+  is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: cited(celsius: 70)), celsius: 70)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: cited(celsius: 85)), celsius: 85)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: cited(celsius: 95)), celsius: 90)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: uncited(celsius: 75)), celsius: 75)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: seen(celsius: 95)), celsius: 90)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: extdeps.cited_field.NeedsReading { read_obligation: unread }), celsius: 80)
+}
+
+test fn several_parts_of_one_kind_are_held_to_the_lowest_limit() -> Bool {
+  let p = gunbc.compute.part_temperature_limit.HeatedMemory
+  let below = default_of(part: p) - 10
+  let above = default_of(part: p) + 10
+  is_stated(limit: gunbc.compute.part_temperature_limit.lowest_part_temperature_limit(part: p, stated: [cited(celsius: above), cited(celsius: below)], unlisted: unread), celsius: below)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.lowest_part_temperature_limit(part: p, stated: [cited(celsius: below), cited(celsius: above)], unlisted: unread), celsius: below)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.lowest_part_temperature_limit(part: p, stated: [cited(celsius: above), extdeps.cited_field.NeedsReading { read_obligation: unread }], unlisted: unread), celsius: default_of(part: p))
+}
+
+test fn a_host_with_no_recorded_parts_has_a_limit_for_every_kind() -> Bool {
+  all(every_part, p => is_conservative(limit: gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: new_host, part: p), celsius: default_of(part: p)))
+}
+
+test fn a_hosts_cited_processor_limit_is_used_and_not_lent_to_another_model() -> Bool {
+  let cited_celsius = std.measure.celsius_count(c: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.maximum_continuous_junction_temperature)
+  let p = gunbc.compute.part_temperature_limit.HeatedProcessor
+  cited_celsius > default_of(part: p)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: gunbc.fleet.fleet_intent.srv4_host, part: p), celsius: cited_celsius)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: gunbc.fleet.fleet_intent.srv14_host, part: p), celsius: default_of(part: p))
+}
+
+test fn an_unread_board_regulator_names_the_boards_own_reading() -> Bool {
+  match extdeps.boards.asrock_rack.asrock_altrad8ud_soc_vrd_temperature_limit {
+    extdeps.cited_field.FromCitedFigure { value: _, standing: _ } => false
+    extdeps.cited_field.NeedsReading { read_obligation: wanted } =>
+      match gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: gunbc.fleet.fleet_intent.srv4_host, part: gunbc.compute.part_temperature_limit.HeatedRegulator) {
+        gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: _, read_obligation: o } => o == wanted
+        gunbc.compute.part_temperature_limit.StatedPartLimit { limit: _ } => false
+      }
+  }
+}
+
+test fn the_memory_default_is_below_the_cited_normal_band() -> Bool {
+  match extdeps.cited_field.row_field_grounded(field: extdeps.memory.samsung.samsung_ddr4_normal_refresh_band) {
+    std.optional.Present { value: band } => default_of(part: gunbc.compute.part_temperature_limit.HeatedMemory) < std.measure.celsius_count(c: band.upper_tcase)
+    std.optional.Absent => false
+  }
+}

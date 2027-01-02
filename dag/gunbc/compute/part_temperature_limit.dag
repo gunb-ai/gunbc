@@ -1,0 +1,128 @@
+module gunbc.compute.part_temperature_limit
+
+
+type HeatedPart
+  = HeatedProcessor
+  | HeatedMemory
+  | HeatedRegulator
+  | HeatedAccelerator
+  | HeatedStorage
+  | HeatedNetworkController
+  | HeatedBoard
+
+type PartTemperatureLimit
+  = StatedPartLimit { limit: std.measure.Celsius }
+  | ConservativePartLimit { limit: std.measure.Celsius, read_obligation: std.types.NonEmptyStr }
+
+fn conservative_part_temperature(part: HeatedPart) -> std.measure.Celsius {
+  match part {
+    HeatedProcessor => std.measure.celsius(count: 80)
+    HeatedMemory => std.measure.celsius(count: 80)
+    HeatedRegulator => std.measure.celsius(count: 85)
+    HeatedAccelerator => std.measure.celsius(count: 80)
+    HeatedStorage => std.measure.celsius(count: 65)
+    HeatedNetworkController => std.measure.celsius(count: 85)
+    HeatedBoard => std.measure.celsius(count: 80)
+  }
+}
+
+fn part_temperature_limit_celsius(limit: PartTemperatureLimit) -> std.measure.Celsius {
+  match limit {
+    StatedPartLimit { limit: c } => c
+    ConservativePartLimit { limit: c, read_obligation: _ } => c
+  }
+}
+
+fn cooler_of(a: std.measure.Celsius, b: std.measure.Celsius) -> std.measure.Celsius {
+  if std.measure.celsius_count(c: b) < std.measure.celsius_count(c: a) { b } else { a }
+}
+
+fn part_temperature_limit(part: HeatedPart, stated: extdeps.cited_field.RowField<std.measure.Celsius>) -> PartTemperatureLimit {
+  let conservative = conservative_part_temperature(part: part)
+  match stated {
+    extdeps.cited_field.NeedsReading { read_obligation: o } => ConservativePartLimit { limit: conservative, read_obligation: o }
+    extdeps.cited_field.FromCitedFigure { value: v, standing: s } => match s {
+      extdeps.external_authority.CitedToAuthority { authority: _ } => StatedPartLimit { limit: v }
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => ConservativePartLimit {
+        limit: cooler_of(a: conservative, b: v),
+        read_obligation: "cite the maker's document for the limit seen on the machine" as std.types.NonEmptyStr,
+      }
+      extdeps.external_authority.TranscribedUncited { read_obligation: o } => ConservativePartLimit { limit: cooler_of(a: conservative, b: v), read_obligation: o }
+    }
+  }
+}
+
+fn lowest_part_temperature_limit(part: HeatedPart, stated: std.types.List<extdeps.cited_field.RowField<std.measure.Celsius>>, unlisted: std.types.NonEmptyStr) -> PartTemperatureLimit {
+  let limits = map(stated, s => part_temperature_limit(part: part, stated: s))
+  match first(limits) {
+    std.optional.Absent => part_temperature_limit(part: part, stated: extdeps.cited_field.NeedsReading { read_obligation: unlisted })
+    std.optional.Present { value: head } => fold(limits, init: head, f: (lowest, l) =>
+      if std.measure.celsius_count(c: part_temperature_limit_celsius(limit: l)) < std.measure.celsius_count(c: part_temperature_limit_celsius(limit: lowest)) { l } else { lowest })
+  }
+}
+
+fn uncited_sensor_limit(part_limit: PartTemperatureLimit, seen: std.measure.Celsius, read_obligation: std.types.NonEmptyStr) -> PartTemperatureLimit {
+  if std.measure.celsius_count(c: seen) < std.measure.celsius_count(c: part_temperature_limit_celsius(limit: part_limit)) {
+    ConservativePartLimit { limit: seen, read_obligation: read_obligation }
+  } else {
+    part_limit
+  }
+}
+
+fn sensor_temperature_limit(part_limit: PartTemperatureLimit, stated: extdeps.cited_field.RowField<std.measure.Celsius>) -> PartTemperatureLimit {
+  match stated {
+    extdeps.cited_field.NeedsReading { read_obligation: _ } => part_limit
+    extdeps.cited_field.FromCitedFigure { value: v, standing: s } => match s {
+      extdeps.external_authority.CitedToAuthority { authority: _ } => match part_limit {
+        StatedPartLimit { limit: c } => StatedPartLimit { limit: cooler_of(a: c, b: v) }
+        ConservativePartLimit { limit: _, read_obligation: _ } => StatedPartLimit { limit: v }
+      }
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => uncited_sensor_limit(part_limit: part_limit, seen: v, read_obligation: "cite the maker's document for the limit seen on the machine" as std.types.NonEmptyStr)
+      extdeps.external_authority.TranscribedUncited { read_obligation: o } => uncited_sensor_limit(part_limit: part_limit, seen: v, read_obligation: o)
+    }
+  }
+}
+
+fn cpu_stated_temperature(catalog: extdeps.cpu.types.CpuModelCatalogRow) -> extdeps.cited_field.RowField<std.measure.Celsius> {
+  match extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: catalog) {
+    std.optional.Present { value: l } => extdeps.cited_field.FromCitedFigure {
+      value: l.maximum_continuous_junction_temperature,
+      standing: extdeps.external_authority.CitedToAuthority { authority: l.authority },
+    }
+    std.optional.Absent => extdeps.cited_field.NeedsReading {
+      read_obligation: join(["the maximum continuous temperature in the datasheet of processor ", catalog.model_number as String], "") as std.types.NonEmptyStr,
+    }
+  }
+}
+
+fn host_processor_temperatures(host: gunbc.fleet.fleet_intent.ComputeHost) -> std.types.List<extdeps.cited_field.RowField<std.measure.Celsius>> {
+  flat_map(host.processors, p => match p {
+    gunbc.fleet.fleet_intent.CpuProcessor { cpu: c } => [cpu_stated_temperature(catalog: c.catalog)]
+    gunbc.fleet.fleet_intent.GpuProcessor { gpu: _ } => []
+    gunbc.fleet.fleet_intent.AcceleratorProcessor { accelerator: _ } => []
+  })
+}
+
+fn host_regulator_temperatures(host: gunbc.fleet.fleet_intent.ComputeHost) -> std.types.List<extdeps.cited_field.RowField<std.measure.Celsius>> {
+  match host.baseboard {
+    std.optional.Absent => []
+    std.optional.Present { value: board } =>
+      if board.catalog == extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog {
+        [extdeps.boards.asrock_rack.asrock_altrad8ud_soc_vrd_temperature_limit, extdeps.boards.asrock_rack.asrock_altrad8ud_dimm_vrd_temperature_limit]
+      } else {
+        []
+      }
+  }
+}
+
+fn host_part_temperature_limit(host: gunbc.fleet.fleet_intent.ComputeHost, part: HeatedPart) -> PartTemperatureLimit {
+  match part {
+    HeatedProcessor => lowest_part_temperature_limit(part: part, stated: host_processor_temperatures(host: host), unlisted: "record this host's processor, then read its maximum continuous temperature" as std.types.NonEmptyStr)
+    HeatedMemory => lowest_part_temperature_limit(part: part, stated: [], unlisted: "record this host's memory module part number, then read its maximum operating temperature" as std.types.NonEmptyStr)
+    HeatedRegulator => lowest_part_temperature_limit(part: part, stated: host_regulator_temperatures(host: host), unlisted: "record this host's board regulators, then read their maximum temperature" as std.types.NonEmptyStr)
+    HeatedAccelerator => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the accelerator's maximum operating temperature from its maker's document" as std.types.NonEmptyStr)
+    HeatedStorage => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the drive's maximum operating temperature from its datasheet" as std.types.NonEmptyStr)
+    HeatedNetworkController => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the network controller's maximum operating temperature from its datasheet" as std.types.NonEmptyStr)
+    HeatedBoard => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the board's maximum operating temperature from its maker's document" as std.types.NonEmptyStr)
+  }
+}

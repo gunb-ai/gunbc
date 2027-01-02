@@ -1,0 +1,49 @@
+module test.claim.compute.stale_reading_refuses_new_work_witness
+
+
+fn at(heat: std.types.List<gunbc.compute.machine_room.HeatReading>, loads: std.types.List<gunbc.compute.machine_room.CircuitLoad>) -> gunbc.compute.machine_room.MachineRoom {
+  test.fixture.machine_room_inputs.room(heat: heat, loads: loads, before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing)
+}
+
+fn memory_read(age: Int) -> std.types.List<gunbc.compute.machine_room.HeatReading> {
+  test.fixture.machine_room_inputs.cool_with_memory_at(celsius: 40, read_at: test.fixture.machine_room_inputs.now - age)
+}
+
+fn is_old_heat(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.HeatReadingOld { sensor: _ } => true _ => false }
+}
+
+fn is_no_heat(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.NoHeatReading { part: p } => p == gunbc.compute.part_temperature_limit.HeatedMemory gunbc.compute.machine_room.ExpectedSensorNotRead { sensor: s } => s == test.fixture.machine_room_inputs.memory_sensor _ => false }
+}
+
+fn is_old_draw(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.CircuitDrawOld { circuit: _ } => true _ => false }
+}
+
+fn measured(age: Int) -> std.types.List<gunbc.compute.machine_room.CircuitLoad> {
+  [gunbc.compute.machine_room.CircuitLoad {
+    circuit: std.optional.Present { value: test.fixture.machine_room_inputs.circuit.identity },
+    draw: gunbc.compute.machine_room.DrawMeasured { watts: std.measure.watt(count: 100), read_at: test.fixture.machine_room_inputs.now - age },
+  }]
+}
+
+test fn a_cool_reading_counts_for_a_minute_and_then_refuses() -> Bool {
+  let load = test.fixture.machine_room_inputs.draw(watts: 100)
+  test.fixture.machine_room_inputs.takes(room: at(heat: memory_read(age: 60), loads: load))
+    && test.fixture.machine_room_inputs.refuses_only(room: at(heat: memory_read(age: 61), loads: load), is_cause: is_old_heat)
+}
+
+test fn a_reading_from_the_future_refuses() -> Bool {
+  test.fixture.machine_room_inputs.refuses_only(room: at(heat: memory_read(age: -1), loads: test.fixture.machine_room_inputs.draw(watts: 100)), is_cause: is_old_heat)
+}
+
+test fn a_part_nobody_read_refuses_though_its_missing_limit_would_not() -> Bool {
+  let processor_only = [test.fixture.machine_room_inputs.reading(host: gunbc.fleet.fleet_intent.srv4_host.identity, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedProcessor, sensor: test.fixture.machine_room_inputs.processor_sensor, celsius: 40, read_at: test.fixture.machine_room_inputs.now)]
+  test.fixture.machine_room_inputs.refuses_only(room: at(heat: processor_only, loads: test.fixture.machine_room_inputs.draw(watts: 100)), is_cause: is_no_heat)
+}
+
+test fn an_old_power_reading_refuses() -> Bool {
+  test.fixture.machine_room_inputs.takes(room: at(heat: memory_read(age: 0), loads: measured(age: 60)))
+    && test.fixture.machine_room_inputs.refuses_only(room: at(heat: memory_read(age: 0), loads: measured(age: 61)), is_cause: is_old_draw)
+}

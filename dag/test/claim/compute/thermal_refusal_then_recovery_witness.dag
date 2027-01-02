@@ -1,0 +1,57 @@
+module test.claim.compute.thermal_refusal_then_recovery_witness
+
+
+fn step(below: Int, before: gunbc.compute.machine_room.RoomBefore, health: gunbc.compute.machine_room.RestingHealth) -> gunbc.compute.machine_room.MachineRoom {
+  test.fixture.machine_room_inputs.room(
+    heat: test.fixture.machine_room_inputs.cool_with_memory_at(celsius: test.fixture.machine_room_inputs.memory_limit() - below, read_at: test.fixture.machine_room_inputs.now),
+    loads: test.fixture.machine_room_inputs.draw(watts: 100), before: before, health: health,
+  )
+}
+
+fn is_health(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.RestingWithoutHealthCheck { why: _ } => true _ => false }
+}
+
+test fn a_hot_machine_stops_waits_until_cooler_than_it_stopped_and_then_resumes() -> Bool {
+  let healthy = test.fixture.machine_room_inputs.passed()
+  let hot = step(below: 4, before: gunbc.compute.machine_room.TookNewWork, health: healthy)
+  let barely = step(below: 7, before: gunbc.compute.machine_room.room_next(room: hot, before: gunbc.compute.machine_room.TookNewWork, now: test.fixture.machine_room_inputs.now - 30), health: healthy)
+  let cool = step(below: 8, before: gunbc.compute.machine_room.room_next(room: barely, before: gunbc.compute.machine_room.WasResting { since: test.fixture.machine_room_inputs.now - 30 }, now: test.fixture.machine_room_inputs.now - 10), health: healthy)
+  let after = step(below: 5, before: gunbc.compute.machine_room.room_next(room: cool, before: gunbc.compute.machine_room.WasResting { since: test.fixture.machine_room_inputs.now - 30 }, now: test.fixture.machine_room_inputs.now), health: healthy)
+  !test.fixture.machine_room_inputs.takes(room: hot)
+    && !test.fixture.machine_room_inputs.takes(room: barely)
+    && test.fixture.machine_room_inputs.takes(room: cool)
+    && test.fixture.machine_room_inputs.takes(room: after)
+}
+
+test fn a_cool_machine_stays_resting_until_a_current_health_check_passes() -> Bool {
+  let resting = test.fixture.machine_room_inputs.resting()
+  let missing = step(below: 20, before: resting, health: gunbc.compute.machine_room.HealthCheckMissing)
+  let failed = step(below: 20, before: resting, health: gunbc.compute.machine_room.HealthCheckFailed { cause: "the engine did not answer" })
+  let old = step(below: 20, before: resting, health: test.fixture.machine_room_inputs.passed_at(host: gunbc.fleet.fleet_intent.srv4_host.identity, read_at: test.fixture.machine_room_inputs.now - 61))
+  let passed = step(below: 20, before: resting, health: test.fixture.machine_room_inputs.passed())
+  all([missing, failed, old], r => test.fixture.machine_room_inputs.refuses_only(room: r, is_cause: is_health))
+    && test.fixture.machine_room_inputs.takes(room: passed)
+}
+
+test fn a_circuit_that_was_full_resumes_only_below_seventy_five_percent() -> Bool {
+  let heat = test.fixture.machine_room_inputs.cool_with_memory_at(celsius: 40, read_at: test.fixture.machine_room_inputs.now)
+  let resting = test.fixture.machine_room_inputs.resting()
+  let healthy = test.fixture.machine_room_inputs.passed()
+  !test.fixture.machine_room_inputs.takes(room: test.fixture.machine_room_inputs.room(heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 750), before: resting, health: healthy))
+    && test.fixture.machine_room_inputs.takes(room: test.fixture.machine_room_inputs.room(heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 749), before: resting, health: healthy))
+}
+
+test fn a_health_check_from_before_the_rest_or_of_another_machine_does_not_end_it() -> Bool {
+  let hot = step(below: 4, before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing)
+  let rested = gunbc.compute.machine_room.room_next(room: hot, before: gunbc.compute.machine_room.TookNewWork, now: test.fixture.machine_room_inputs.now - 10)
+  let still = gunbc.compute.machine_room.room_next(room: hot, before: rested, now: test.fixture.machine_room_inputs.now - 5)
+  let own = gunbc.fleet.fleet_intent.srv4_host.identity
+  let before = step(below: 20, before: still, health: test.fixture.machine_room_inputs.passed_at(host: own, read_at: test.fixture.machine_room_inputs.now - 15))
+  let same = step(below: 20, before: still, health: test.fixture.machine_room_inputs.passed_at(host: own, read_at: test.fixture.machine_room_inputs.now - 10))
+  let another = step(below: 20, before: still, health: test.fixture.machine_room_inputs.passed_at(host: gunbc.fleet.fleet_intent.srv1_host.identity, read_at: test.fixture.machine_room_inputs.now - 8))
+  let since = step(below: 20, before: still, health: test.fixture.machine_room_inputs.passed_at(host: own, read_at: test.fixture.machine_room_inputs.now - 8))
+  still == rested
+    && all([before, same, another], r => test.fixture.machine_room_inputs.refuses_only(room: r, is_cause: is_health))
+    && test.fixture.machine_room_inputs.takes(room: since)
+}

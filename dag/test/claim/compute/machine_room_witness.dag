@@ -1,0 +1,249 @@
+module test.claim.compute.machine_room_witness
+
+
+fn is_hot(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.TooHot { sensor: _, read: _, limit: _, needed: _ } => true _ => false }
+}
+
+fn is_full(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.CircuitFull { circuit: _, drawn: _, usable: _ } => true _ => false }
+}
+
+fn is_no_draw(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.NoCircuitDraw { circuit: _ } => true _ => false }
+}
+
+fn taking(heat: std.types.List<gunbc.compute.machine_room.HeatReading>, watts: std.nat.Nat) -> gunbc.compute.machine_room.MachineRoom {
+  test.fixture.machine_room_inputs.room(heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: watts), before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing)
+}
+
+fn memory_below_limit(by: Int) -> std.types.List<gunbc.compute.machine_room.HeatReading> {
+  test.fixture.machine_room_inputs.cool_with_memory_at(celsius: test.fixture.machine_room_inputs.memory_limit() - by, read_at: test.fixture.machine_room_inputs.now)
+}
+
+test fn new_work_stops_once_the_hottest_part_is_within_five_degrees_of_its_limit() -> Bool {
+  test.fixture.machine_room_inputs.takes(room: taking(heat: memory_below_limit(by: 5), watts: 100))
+    && test.fixture.machine_room_inputs.refuses_only(room: taking(heat: memory_below_limit(by: 4), watts: 100), is_cause: is_hot)
+}
+
+test fn new_work_stops_once_the_circuit_reaches_eighty_percent() -> Bool {
+  test.fixture.machine_room_inputs.takes(room: taking(heat: memory_below_limit(by: 20), watts: 799))
+    && test.fixture.machine_room_inputs.refuses_only(room: taking(heat: memory_below_limit(by: 20), watts: 800), is_cause: is_full)
+}
+
+test fn an_unread_rating_is_held_to_the_conservative_one_and_an_unknown_draw_refuses() -> Bool {
+  let at = unread_circuit_room(watts: 959)
+  let over = unread_circuit_room(watts: 960)
+  let unknown = test.fixture.machine_room_inputs.room(heat: memory_below_limit(by: 20), loads: [], before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing)
+  test.fixture.machine_room_inputs.takes(room: at)
+    && test.fixture.machine_room_inputs.refuses_only(room: over, is_cause: is_full)
+    && test.fixture.machine_room_inputs.refuses_only(room: unknown, is_cause: is_no_draw)
+}
+
+fn unread_circuit_room(watts: std.nat.Nat) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: test.fixture.machine_room_inputs.whole_host(), circuits: [test.fixture.machine_room_inputs.unread_circuit],
+    heat: memory_below_limit(by: 20), loads: test.fixture.machine_room_inputs.draw(watts: watts),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn every_reason_is_reported_not_only_the_first() -> Bool {
+  let both = test.fixture.machine_room_inputs.refusals(room: taking(heat: memory_below_limit(by: 0), watts: 1000))
+  count(both) == 2 && any(both, r => is_hot(r: r)) && any(both, r => is_full(r: r))
+}
+
+test fn a_machine_new_to_the_repo_is_judged_by_the_same_check() -> Bool {
+  let load = gunbc.compute.machine_room.CircuitLoad { circuit: std.optional.Absent, draw: gunbc.compute.machine_room.DrawAtMost { watts: std.measure.watt(count: 300) } }
+  let judged = new_host_room(celsius: 40, loads: [load])
+  let hot = new_host_room(celsius: 79, loads: [load])
+  test.fixture.machine_room_inputs.takes(room: judged) && test.fixture.machine_room_inputs.refuses_only(room: hot, is_cause: is_hot)
+}
+
+fn new_host_room(celsius: Int, loads: std.types.List<gunbc.compute.machine_room.CircuitLoad>) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room(
+    host: test.fixture.machine_room_inputs.new_host, subject: test.fixture.machine_room_inputs.whole_host(),
+    heat: test.fixture.machine_room_inputs.board_at(host: test.fixture.machine_room_inputs.new_host.identity, celsius: celsius, read_at: test.fixture.machine_room_inputs.now), loads: loads,
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn a_card_is_judged_by_its_own_temperature_and_not_another_cards() -> Bool {
+  test.fixture.machine_room_inputs.takes(room: card_room(card: "card a", celsius: 60))
+    && test.fixture.machine_room_inputs.refuses_only(room: card_room(card: "card a", celsius: 76), is_cause: is_hot)
+    && any(test.fixture.machine_room_inputs.refusals(room: card_room(card: "card b", celsius: 60)), r => is_of_another(r: r))
+}
+
+fn is_of_another(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.HeatReadingOfAnother { sensor: _, host: _ } => true _ => false }
+}
+
+fn is_unread_sensor(r: gunbc.compute.machine_room.RoomRefusal, sensor: std.types.NonEmptyStr) -> Bool {
+  match r { gunbc.compute.machine_room.ExpectedSensorNotRead { sensor: s } => s == sensor _ => false }
+}
+
+fn card_room(card: std.types.NonEmptyStr, celsius: Int) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: gunbc.compute.machine_room.OneAccelerator { card: "card a" }, circuits: [test.fixture.machine_room_inputs.circuit],
+    heat: [test.fixture.machine_room_inputs.reading(
+      host: gunbc.fleet.fleet_intent.srv4_host.identity, card: std.optional.Present { value: card },
+      part: gunbc.compute.part_temperature_limit.HeatedAccelerator, sensor: "card temperature", celsius: celsius, read_at: test.fixture.machine_room_inputs.now)],
+    loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn another_machines_cool_readings_refuse() -> Bool {
+  let others = test.fixture.machine_room_inputs.board_at(host: gunbc.fleet.fleet_intent.srv1_host.identity, celsius: 40, read_at: test.fixture.machine_room_inputs.now)
+  test.fixture.machine_room_inputs.takes(room: taking(heat: memory_below_limit(by: 40), watts: 100))
+    && any(test.fixture.machine_room_inputs.refusals(room: taking(heat: others, watts: 100)), r => is_of_another(r: r))
+}
+
+fn two_module_room(heat: std.types.List<gunbc.compute.machine_room.HeatReading>) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host,
+    subject: test.fixture.machine_room_inputs.roster(sensors: [test.fixture.machine_room_inputs.processor_sensor, test.fixture.machine_room_inputs.memory_sensor, test.fixture.machine_room_inputs.second_memory_sensor]),
+    circuits: [test.fixture.machine_room_inputs.circuit], heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+fn is_second_module_unread(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  is_unread_sensor(r: r, sensor: test.fixture.machine_room_inputs.second_memory_sensor)
+}
+
+fn is_no_roster(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.NoSensorRoster => true _ => false }
+}
+
+test fn one_cool_module_does_not_stand_in_for_another_that_was_not_read() -> Bool {
+  let one = memory_below_limit(by: 40)
+  let second = test.fixture.machine_room_inputs.reading(
+    host: gunbc.fleet.fleet_intent.srv4_host.identity, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedMemory,
+    sensor: test.fixture.machine_room_inputs.second_memory_sensor, celsius: 40, read_at: test.fixture.machine_room_inputs.now)
+  let disabled = gunbc.compute.machine_room.HeatReading { read_on: second.read_on, part: second.part, sensor: second.sensor, sample: product.host_health.TemperatureSensorDisabled, read_at: second.read_at }
+  test.fixture.machine_room_inputs.takes(room: two_module_room(heat: concat(one, [second])))
+    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: one), is_cause: is_second_module_unread)
+    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: concat(one, [disabled])), is_cause: is_second_module_unread)
+}
+
+test fn a_machine_whose_sensors_are_not_recorded_refuses() -> Bool {
+  let room = gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: gunbc.compute.machine_room.WholeHost { expected: product.host_health.TemperatureRosterUnestablished },
+    circuits: [test.fixture.machine_room_inputs.circuit], heat: memory_below_limit(by: 40), loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+  test.fixture.machine_room_inputs.refuses_only(room: room, is_cause: is_no_roster)
+}
+
+fn srv1_room(heat: std.types.List<gunbc.compute.machine_room.HeatReading>) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv1_host, subject: test.fixture.machine_room_inputs.whole_host(), circuits: [test.fixture.machine_room_inputs.circuit],
+    heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn the_recorded_srv1_memory_at_99_degrees_refuses_though_its_controller_said_ok() -> Bool {
+  match extdeps.bmc.redfish_telemetry.redfish_sensor_point(body: test.claim.redfish_telemetry_witness.srv1_dimm_c1_sensor) {
+    std.goal_assessment.ObservationRefused { cause: _ } => false
+    std.goal_assessment.ObservationEstablished { observed: point } =>
+      match gunbc.fleet.fleet_health_observe.temperature_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [[point]]) {
+        product.host_health.SignalUnreadable { cause: _ } => false
+        product.host_health.SignalNotExposedOutOfBand { observed_surface: _ } => false
+        product.host_health.SignalObserved { observed: windows } =>
+          let read = gunbc.compute.machine_room.board_heat_readings(windows: windows, read_at: test.fixture.machine_room_inputs.now)
+          count(read) == 1
+            && all(read, r => r.part == gunbc.compute.part_temperature_limit.HeatedMemory)
+            && any(test.fixture.machine_room_inputs.refusals(room: srv1_room(heat: read)), r => is_hot(r: r))
+      }
+  }
+}
+
+test fn a_memory_regulator_is_not_read_as_memory() -> Bool {
+  gunbc.compute.machine_room.board_sensor_use(sensor: "TEMP_DIMM_VRD") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedRegulator }
+    && gunbc.compute.machine_room.board_sensor_use(sensor: "TEMP_DIMM_A1") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedMemory }
+    && gunbc.compute.machine_room.board_sensor_use(sensor: "CPU0_SOC_Temp") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedProcessor }
+}
+
+test fn the_refusal_text_names_the_reading_and_what_would_raise_the_limit() -> Bool {
+  let text = gunbc.compute.machine_room.machine_room_text(room: taking(heat: memory_below_limit(by: 1), watts: 100))
+  contains(text, "TEMP_DIMM_A1 is at 79 C") && contains(text, "conservative limit 80 C, to raise it: ")
+}
+
+fn room_with_sensors(expected: product.host_health.HostTemperatureExpectation, heat: std.types.List<gunbc.compute.machine_room.HeatReading>) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: gunbc.compute.machine_room.WholeHost { expected: expected }, circuits: [test.fixture.machine_room_inputs.circuit],
+    heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn an_empty_sensor_list_refuses_like_a_missing_one() -> Bool {
+  test.fixture.machine_room_inputs.refuses_only(
+    room: room_with_sensors(expected: product.host_health.TemperatureRosterDeclared { sensors: [] }, heat: memory_below_limit(by: 40)), is_cause: is_no_roster)
+}
+
+test fn a_sensor_with_a_lower_cited_limit_is_held_to_it() -> Bool {
+  let limit = extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: 70),
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.authority },
+  }
+  let expected = product.host_health.TemperatureRosterDeclared { sensors: [product.host_health.TemperatureExpectation { sensor: test.fixture.machine_room_inputs.memory_sensor, limit: limit }] }
+  let at = fn(c) { room_with_sensors(expected: expected, heat: test.fixture.machine_room_inputs.cool_with_memory_at(celsius: c, read_at: test.fixture.machine_room_inputs.now)) }
+  test.fixture.machine_room_inputs.takes(room: at(65)) && test.fixture.machine_room_inputs.refuses_only(room: at(72), is_cause: is_hot)
+}
+
+fn srv4_windows(skipping: String) -> std.types.List<product.host_health.TemperatureWindow> {
+  map(filter(gunbc.fleet.fleet_health.altrad8ud_temperature_sensors, s => (s as String) != skipping), s => product.host_health.TemperatureWindow {
+    host: gunbc.fleet.fleet_intent.srv4_host.identity,
+    sensor: s,
+    samples: [product.host_health.TemperatureReadingPresent { celsius: std.measure.celsius(count: 40) }],
+    worst_bmc_standing: product.host_health.BmcThresholdClear,
+  })
+}
+
+fn srv4_fleet_room(skipping: String) -> std.types.List<gunbc.compute.machine_room.RoomRefusal> {
+  match gunbc.fleet.fleet_health.host_goal(host: gunbc.fleet.fleet_intent.srv4_host) {
+    std.goal_assessment.ObservationRefused { cause: _ } => [gunbc.compute.machine_room.NoSensorRoster]
+    std.goal_assessment.ObservationEstablished { observed: goal } => test.fixture.machine_room_inputs.refusals(room: room_with_sensors(
+      expected: goal.temperatures, heat: gunbc.compute.machine_room.board_heat_readings(windows: srv4_windows(skipping: skipping), read_at: test.fixture.machine_room_inputs.now)))
+  }
+}
+
+test fn the_fleets_own_sensor_list_passes_whole_and_refuses_when_one_is_missing() -> Bool {
+  count(srv4_fleet_room(skipping: "")) == 0 && all(["TEMP_X550", "TEMP_MB"], name => {
+    let missing = srv4_fleet_room(skipping: name)
+    count(missing) == 1 && all(missing, r => is_unread_sensor(r: r, sensor: name as std.types.NonEmptyStr))
+  })
+}
+
+fn listed(sensor: std.types.NonEmptyStr, limit: extdeps.cited_field.RowField<std.measure.Celsius>) -> product.host_health.TemperatureExpectation {
+  product.host_health.TemperatureExpectation { sensor: sensor, limit: limit }
+}
+
+test fn a_sensor_listed_twice_refuses_in_either_order() -> Bool {
+  let low = listed(sensor: test.fixture.machine_room_inputs.memory_sensor, limit: extdeps.cited_field.NeedsReading { read_obligation: "witness" })
+  let high = listed(sensor: test.fixture.machine_room_inputs.memory_sensor, limit: extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: 110),
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.authority },
+  })
+  all([[low, high], [high, low]], xs => test.fixture.machine_room_inputs.refuses_only(
+    room: room_with_sensors(expected: product.host_health.TemperatureRosterDeclared { sensors: xs }, heat: memory_below_limit(by: 40)), is_cause: is_listed_twice))
+}
+
+fn is_listed_twice(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.SensorListedTwice { sensor: _ } => true _ => false }
+}
+
+fn is_not_known(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.SensorNotKnown { sensor: _ } => true _ => false }
+}
+
+test fn a_listed_sensor_nobody_can_name_refuses_even_when_it_was_read() -> Bool {
+  let odd = test.fixture.machine_room_inputs.reading(
+    host: gunbc.fleet.fleet_intent.srv4_host.identity, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedMemory,
+    sensor: "TEMP_MYSTERY", celsius: 40, read_at: test.fixture.machine_room_inputs.now)
+  let expected = product.host_health.TemperatureRosterDeclared { sensors: [listed(sensor: "TEMP_MYSTERY", limit: extdeps.cited_field.NeedsReading { read_obligation: "witness" })] }
+  test.fixture.machine_room_inputs.refuses_only(room: room_with_sensors(expected: expected, heat: concat(memory_below_limit(by: 40), [odd])), is_cause: is_not_known)
+}
