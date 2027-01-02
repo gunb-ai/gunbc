@@ -41,6 +41,12 @@ data confirmed_readback_mended_source: String = "module probe_fabric_m0_forged_c
 
 data wrapper_proxy_mended_source: String = "module probe_fabric_m0_wrapper_proxy\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nfn forged(reading: OriginReading) -> ManifestReadbackObservation {\n  ManifestRead { reading: reading }\n}\n"
 
+data forged_manifest_read_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
+
+data forged_readback_confirmed_source: String = "module probe_fabric_m0_forged_confirmed\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackConfirmed }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> OriginReadback {\n  ReadbackConfirmed { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
+
+data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimport test.claim.fabric_m0_commit_witness { witness_reading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: witness_reading(d: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex }) }\n}\n"
+
 test data a_forged_origin_reading_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
     refusal_row(source: origin_reading_probe_source(body: forged_reading_source), rendered: "src/probe_fabric_m0_axis.rs", rows: [origin_reading_violation]),
