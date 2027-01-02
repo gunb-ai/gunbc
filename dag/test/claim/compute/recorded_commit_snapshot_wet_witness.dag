@@ -1,0 +1,135 @@
+module test.claim.compute.recorded_commit_snapshot_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn plain(repo: String, args: std.types.List<String>) -> String {
+  let words = extdeps.tools.env.env_prefixed_args(
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()),
+    command_argv: concat(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-c", "commit.gpgsign=false"], args),
+  )
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: repo, args: words) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "failed"
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+  }
+}
+
+fn committed(repo: String, content: String) -> String {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/a.txt"), content: content)
+  let added = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["add", "a.txt"])
+  let made = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["commit", "--quiet", "-m", "fixture"])
+  if written.success && added == "" && made == "" { test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", "HEAD"]) } else { "failed" }
+}
+
+fn minted_tree(repo: String, commit: String) -> String {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: commit) {
+    std.optional.Absent => "no commit"
+    std.optional.Present { value: oid } => match gunbc.compute.remote_build_client.remote_build_mint_run_snapshot(worktree: repo, commit: oid) {
+      gunbc.compute.remote_build_client.SnapshotMintRefused { detail } => detail
+      gunbc.compute.remote_build_client.SnapshotMinted { snapshot } => test.claim.compute.recorded_commit_snapshot_wet_witness.plain(
+        repo: repo, args: ["rev-parse", concat(extdeps.git.object_store.git_object_id_wire_hex(oid: snapshot.parentless) as String, "^\{tree\}")])
+    }
+  }
+}
+
+data folder_prefix: String = "/tmp/gunbc-recorded-commit."
+
+fn in_a_repository(ask: fn(String) -> Bool) -> Bool {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(test.claim.compute.recorded_commit_snapshot_wet_witness.folder_prefix, "XXXXXX"))
+  let folder = if made.success { gunbc.host_command_binding.admitted_scratch_path(prefix: test.claim.compute.recorded_commit_snapshot_wet_witness.folder_prefix, stdout: made.path as String) } else { none }
+  match folder {
+    std.optional.Absent => false
+    std.optional.Present { value: repo } => {
+      let held = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["init", "--quiet"]) == "" && ask(repo)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: repo as std.types.FilePath)
+      held && removed.success
+    }
+  }
+}
+
+fn sent_tree_is_the_recorded_one(repo: String, substitute: Bool) -> Bool {
+  let first = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "recorded\n")
+  let tree = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", concat(first, "^\{tree\}")])
+  let second = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "other\n")
+  let set = if substitute { test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["replace", first, second]) } else { "" }
+  let seen = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", concat(first, "^\{tree\}")])
+  set == "" && tree != "failed" && (seen != tree) == substitute
+    && test.claim.compute.recorded_commit_snapshot_wet_witness.minted_tree(repo: repo, commit: first) == tree
+    && test.claim.compute.recorded_commit_snapshot_wet_witness.reads_the_recorded_file(repo: repo, commit: first)
+}
+
+fn reads_the_recorded_file(repo: String, commit: String) -> Bool {
+  let listed = match gunbc.compute.test_run.list_tree(git: "git", worktree: repo, commit: commit) {
+    gunbc.compute.test_run.TreeListed { paths } => paths == ["a.txt"]
+    gunbc.compute.test_run.TreeListingRefused { detail: _ } => false
+  }
+  listed && match gunbc.compute.test_run.show_file(git: "git", worktree: repo, commit: commit, path: "a.txt") {
+    std.optional.Present { value } => std.algebra.trim(s: value) == "recorded"
+    std.optional.Absent => false
+  }
+}
+
+test fn the_sent_snapshot_holds_the_tree_of_the_recorded_commit() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo => test.claim.compute.recorded_commit_snapshot_wet_witness.sent_tree_is_the_recorded_one(repo: repo, substitute: true))
+}
+
+test fn an_ordinary_commit_is_sent_with_its_own_tree() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo => test.claim.compute.recorded_commit_snapshot_wet_witness.sent_tree_is_the_recorded_one(repo: repo, substitute: false))
+}
+
+test fn a_replaced_file_is_read_as_it_was_recorded() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo => {
+    let first = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "recorded\n")
+    let first_file = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", concat(first, ":a.txt")])
+    let second = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "other\n")
+    let second_file = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", concat(second, ":a.txt")])
+    let set = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["replace", first_file, second_file])
+    set == "" && test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["cat-file", "blob", first_file]) == "other"
+      && test.claim.compute.recorded_commit_snapshot_wet_witness.reads_the_recorded_file(repo: repo, commit: first)
+  })
+}
+
+test fn a_linked_worktree_sends_the_recorded_commit() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo => {
+    let first = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "recorded\n")
+    let tree = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["rev-parse", concat(first, "^\{tree\}")])
+    let linked = concat(repo, "/linked")
+    let added = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["worktree", "add", "--quiet", "--detach", linked, first])
+    added == "" && tree != "failed"
+      && test.claim.compute.recorded_commit_snapshot_wet_witness.minted_tree(repo: linked, commit: first) == tree
+      && test.claim.compute.recorded_commit_snapshot_wet_witness.reads_the_recorded_file(repo: linked, commit: first)
+  })
+}
+
+test fn a_partial_clone_still_fetches_the_recorded_file_it_lacks() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo => {
+    let first = test.claim.compute.recorded_commit_snapshot_wet_witness.committed(repo: repo, content: "recorded\n")
+    let served = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["config", "uploadpack.allowFilter", "true"])
+    let partial = concat(repo, "/partial")
+    let cloned = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: repo, args: ["clone", "--quiet", "--no-checkout", "--filter=blob:none", concat("file://", repo), partial])
+    let missing = test.claim.compute.recorded_commit_snapshot_wet_witness.plain(repo: partial, args: ["rev-list", "--objects", "--missing=print", first])
+    served == "" && cloned == ""
+      && any(missing.split(delimiter: "\n"), line => line.starts_with("?"))
+      && test.claim.compute.recorded_commit_snapshot_wet_witness.reads_the_recorded_file(repo: partial, commit: first)
+  })
+}
+
+fn answers_in_a_folder_of_another_owner(repo: String, settings: std.types.List<extdeps.git.GitEnvironmentSetting>) -> Bool {
+  let client = gunbc.compute.test_run.recorded_object_git_args(git: "git", own: [], args: ["rev-parse", "--git-dir"])
+  let caller = concat(
+    ["GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"],
+    map(settings, row => join([row.name as String, "=", row.value as String], "")),
+  )
+  let env = extdeps.tools.env.env_absolute_program().invocation as String
+  match gunbc.compute.compute_exec.compute_exec(program: env, workdir: repo, args: concat(concat(["-u", "GIT_CONFIG_COUNT", "-u", "GIT_CONFIG_PARAMETERS"], caller), concat([env], client))) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout) == ".git"
+  }
+}
+
+test fn the_settings_handed_to_the_client_reach_git() -> Bool {
+  test.claim.compute.recorded_commit_snapshot_wet_witness.in_a_repository(ask: repo =>
+    test.claim.compute.recorded_commit_snapshot_wet_witness.answers_in_a_folder_of_another_owner(
+      repo: repo, settings: extdeps.git.git_safe_directory_environment(grant: extdeps.git.SafeDirectoryGrant { path: repo as std.types.NonEmptyStr }))
+      && !test.claim.compute.recorded_commit_snapshot_wet_witness.answers_in_a_folder_of_another_owner(repo: repo, settings: []))
+}

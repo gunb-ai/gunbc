@@ -476,12 +476,12 @@ type RemoteBuildSnapshotMint
 
 fn remote_build_mint_run_snapshot(worktree: String, commit: extdeps.git.object_store.GitObjectId) -> RemoteBuildSnapshotMint {
   let hex = extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String
-  let observed = extdeps.git.plumbing.git.Plumbing.ObserveRef(address: remote_build_client_address(worktree: worktree), ref_name: concat(hex, "^\{tree\}"))
-  if observed.exit_code != 0 {
-    SnapshotMintRefused { detail: join(["the snapshot ", hex, " names no tree (rev-parse exited ", to_string(value: observed.exit_code), "): ", observed.stderr], "") }
-  } else {
-    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: observed.revision)) {
-      std.optional.Absent => SnapshotMintRefused { detail: concat("rev-parse printed no tree id for the snapshot: ", observed.revision) }
+  match gunbc.compute.remote_build_client.remote_build_client_git(worktree: worktree, args: ["rev-parse", "--verify", "--quiet", concat(hex, "^\{tree\}")]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      gunbc.compute.remote_build_client.SnapshotMintRefused { detail: join(["the snapshot ", hex, " names no tree (rev-parse exited ", to_string(value: exit_code), "): ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: revision, stderr: _ } =>
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: revision)) {
+      std.optional.Absent => gunbc.compute.remote_build_client.SnapshotMintRefused { detail: concat("rev-parse printed no tree id for the snapshot: ", revision) }
       std.optional.Present { value: tree } =>
         match remote_build_client_commit_tree(worktree: worktree, tree: tree, parents: [], message: concat("gunbc remote-build snapshot of the tree of ", hex)) {
           std.optional.Absent => SnapshotMintRefused { detail: "git commit-tree printed no commit id for the parentless snapshot" }

@@ -5,8 +5,15 @@ type SnapshotResolution
   = SnapshotResolved { commit: String }
   | SnapshotRefused { step: String, detail: String }
 
+fn recorded_object_git_args(git: String, own: std.types.List<std.env_binding.EnvBinding>, args: std.types.List<String>) -> std.types.List<String> {
+  extdeps.tools.env.env_prefixed_args(
+    bindings: extdeps.git.git_own_settings_env_bindings(extra: own),
+    command_argv: concat([git, extdeps.git.git_no_replace_objects_flag], args),
+  )
+}
+
 fn test_exec(git: String, workdir: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
-  gunbc.compute.compute_exec.compute_exec(program: git, workdir: workdir, args: args)
+  gunbc.compute.test_run.snapshot_tool(workdir: workdir, args: gunbc.compute.test_run.recorded_object_git_args(git: git, own: [], args: args))
 }
 
 type SnapshotPrivateIndex
@@ -18,7 +25,7 @@ fn snapshot_tool(workdir: String, args: std.types.List<String>) -> gunbc.compute
 }
 
 fn snapshot_git_in_index(git: String, worktree: String, index: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
-  snapshot_tool(workdir: worktree, args: extdeps.tools.env.env_prefixed_args(bindings: [extdeps.git.git_temporary_index_env_binding(index_path: index)], command_argv: concat([git], args)))
+  gunbc.compute.test_run.snapshot_tool(workdir: worktree, args: gunbc.compute.test_run.recorded_object_git_args(git: git, own: [extdeps.git.git_temporary_index_env_binding(index_path: index)], args: args))
 }
 
 fn snapshot_exec_detail(exit_code: Int, stderr: String) -> String {
