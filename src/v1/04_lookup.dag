@@ -793,13 +793,16 @@ fn lookup_structural_method(receiver_type: v1.std.core.Node, method_name: String
     let direct = lookup_field_in_product(product: receiver_type, method_name: method_name, source_indices: source_indices)
     StructuralMethodLookup { resolution: direct, kernel_diagnostics: [] }
   } else {
+    let operation = if method_name == "with" && v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: source_indices) {
+      "map_insert"
+    } else { method_name }
     let receiver_name = v1.std.core.authored_name_at(source_indices: source_indices, node: receiver_type)
     let enriched = v1.compiler.infer_types.enrich_kernel_type(name: receiver_name, base: receiver_type, source_indices: source_indices)
     let profile = v1.compiler.infer_types.kernel_profile_lookup(name: receiver_name)
     let template_match = match profile {
       Present { value: p } =>
         let templates = std.algebra.algebra_templates_for_profile(profile: p)
-        templates |> filter(t => t.name == method_name) |> first
+        templates |> filter(t => t.name == operation) |> first
       Absent => none
     }
     let method_diagnostics = match template_match {
@@ -810,7 +813,7 @@ fn lookup_structural_method(receiver_type: v1.std.core.Node, method_name: String
     }
     let blocking_method_diagnostics = method_diagnostics |> filter(d => v1.std.core.is_interpreter_blocking_diagnostic(d.diagnostic))
     if (blocking_method_diagnostics |> count) == 0 && enriched.ty.connective == v1.std.core.Conj && (enriched.ty.children |> count) > 0 {
-      let base_result = lookup_field_in_product(product: enriched.ty, method_name: method_name, source_indices: source_indices)
+      let base_result = lookup_field_in_product(product: enriched.ty, method_name: operation, source_indices: source_indices)
       match base_result {
         Present { value: mfr } =>
           let resolution = match template_match {

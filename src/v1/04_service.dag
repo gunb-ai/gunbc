@@ -204,16 +204,7 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
           let same_count = merged |> count == info.service_names |> count
           if same_count { reg2 }
           else {
-            map_insert(reg2, v1.std.core.callable_identity(id: item_identity), v1.compiler.infer_items.ItemInfo {
-              name: info.name,
-              module_name: info.module_name,
-              kind: info.kind,
-              service_names: merged,
-              resource_requirements: info.resource_requirements,
-              params: info.params,
-              is_self_recursive: info.is_self_recursive,
-              has_non_tail_self_call: info.has_non_tail_self_call
-            })
+            map_insert(reg2, v1.std.core.callable_identity(id: item_identity), with(info, { service_names: merged }))
           }
         }
       Absent => reg2

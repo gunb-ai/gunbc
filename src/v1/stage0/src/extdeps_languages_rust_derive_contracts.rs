@@ -3,18 +3,11 @@
 
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_rust_capabilities::RustCapability;
-use crate::extdeps_languages_rust_capabilities::RustCapability::*;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
-use crate::std_disposition::ConstructionMechanism::*;
-use crate::std_disposition::Disposition::*;
 pub use crate::std_disposition::{ConstructionMechanism, Disposition};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 

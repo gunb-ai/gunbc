@@ -3,19 +3,14 @@ module gunbc.rust_emitted_edge
 
 type EmittedEdgeProvenance
   = RuntimePrelude
-  | ReexportFacade
   | SemanticSourceReference
   | DeclaredImport
   | InlinePathReference
   | ServiceRuntimeSurface
 
-type EmittedEdgeTarget
-  = EmittedModuleTarget { module: String }
-  | EmittedCrateRootTarget
-
 type EmittedEdge {
   from: String
-  to: EmittedEdgeTarget
+  to: String
   provenance: EmittedEdgeProvenance
 }
 
@@ -31,43 +26,30 @@ fn rust_module_emit_filename(module_name: String) -> String {
 data rust_runtime_prelude_module: String = "v1_rt"
 
 fn rust_prelude_emitted_edges(module: String) -> std.types.List<EmittedEdge> {
-  if module == rust_runtime_prelude_module {
-    [
-      EmittedEdge { from: module, to: EmittedCrateRootTarget, provenance: ReexportFacade }
-    ]
-  } else {
-    [
-      EmittedEdge {
-        from: module,
-        to: EmittedModuleTarget { module: rust_runtime_prelude_module },
-        provenance: RuntimePrelude
-      },
-      EmittedEdge { from: module, to: EmittedCrateRootTarget, provenance: ReexportFacade }
-    ]
+  if module == rust_runtime_prelude_module { [] }
+  else {
+    [EmittedEdge {
+      from: module,
+      to: rust_runtime_prelude_module,
+      provenance: RuntimePrelude
+    }]
   }
 }
 
 fn semantic_source_reference_edge(from: String, to_module: String) -> EmittedEdge {
-  EmittedEdge { from: from, to: EmittedModuleTarget { module: to_module }, provenance: SemanticSourceReference }
+  EmittedEdge { from: from, to: to_module, provenance: SemanticSourceReference }
 }
 
 fn declared_import_edge(from: String, to_module: String) -> EmittedEdge {
-  EmittedEdge { from: from, to: EmittedModuleTarget { module: to_module }, provenance: DeclaredImport }
+  EmittedEdge { from: from, to: to_module, provenance: DeclaredImport }
 }
 
 fn inline_path_reference_edge(from: String, to_module: String) -> EmittedEdge {
-  EmittedEdge { from: from, to: EmittedModuleTarget { module: to_module }, provenance: InlinePathReference }
+  EmittedEdge { from: from, to: to_module, provenance: InlinePathReference }
 }
 
 data rust_service_runtime_module: String = "dry_run"
 
 fn service_runtime_surface_edge(from: String) -> EmittedEdge {
-  EmittedEdge { from: from, to: EmittedModuleTarget { module: rust_service_runtime_module }, provenance: ServiceRuntimeSurface }
-}
-
-fn emitted_edge_target_module(edge: EmittedEdge) -> std.types.List<String> {
-  match edge.to {
-    EmittedModuleTarget { module: target } => [target]
-    EmittedCrateRootTarget => []
-  }
+  EmittedEdge { from: from, to: rust_service_runtime_module, provenance: ServiceRuntimeSurface }
 }

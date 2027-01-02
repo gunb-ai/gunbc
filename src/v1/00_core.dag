@@ -917,16 +917,14 @@ fn node_with_type_parts(
   inferred: InferredNode?,
   properties: List<Node>,
 ) -> Node {
-  Node {
-    occurrence_identity: occurrence_identity, name: node.name, ident: ident, span: node.span,
-    ident_span: node.ident_span, children: children, connective: node.connective, params: params,
-    inferred: inferred, return_cardinality: node.return_cardinality, uses: node.uses,
-    body: node.body, transport: node.transport, properties: properties,
-    type_annotation: node.type_annotation, is_self_recursive: node.is_self_recursive,
-    has_non_tail_self_call: node.has_non_tail_self_call, match_pattern: node.match_pattern,
-    module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker,
-    declaration: node.declaration, expr_data: node.expr_data,
-  }
+  with(node, {
+    occurrence_identity: occurrence_identity,
+    ident: ident,
+    children: children,
+    params: params,
+    inferred: inferred,
+    properties: properties
+  })
 }
 
 fn node_with_declaration_identity(
@@ -935,16 +933,7 @@ fn node_with_declaration_identity(
   declaration_marker: DeclarationMarker,
   declaration: std.decl_ref.DeclarationRef?,
 ) -> Node {
-  Node {
-    occurrence_identity: node.occurrence_identity, name: node.name, ident: ident, span: node.span,
-    ident_span: node.ident_span, children: node.children, connective: node.connective,
-    params: node.params, inferred: node.inferred, return_cardinality: node.return_cardinality,
-    uses: node.uses, body: node.body, transport: node.transport, properties: node.properties,
-    type_annotation: node.type_annotation, is_self_recursive: node.is_self_recursive,
-    has_non_tail_self_call: node.has_non_tail_self_call, match_pattern: node.match_pattern,
-    module_item_kind: node.module_item_kind, declaration_marker: declaration_marker,
-    declaration: declaration, expr_data: node.expr_data,
-  }
+  with(node, { ident: ident, declaration_marker: declaration_marker, declaration: declaration })
 }
 
 fn node_at_source(

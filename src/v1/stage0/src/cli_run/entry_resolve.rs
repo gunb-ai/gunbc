@@ -509,17 +509,10 @@ pub(crate) fn load_sources_for_entry_with_pool(
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_graph(
     source_roots: &[String],
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     // Keep the independent whole-pool route for resolver equivalence controls.
     let index = try_process_shared_index(source_roots)?;
     resolve_entry_with_index(&index, entry_file)
@@ -838,17 +831,10 @@ pub(super) fn new_multi_entry_index_acquired(
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index(
     index: &MultiEntryIndex,
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     resolve_entry_with_index_typed(index, entry_file)
         .map_err(|refusal| refusal.message().to_owned())
 }
@@ -915,17 +901,10 @@ impl EntryResolveRefusal {
 /// asked for first (`entry_source_from_index_or_disk` fails only when the entry is absent or
 /// unreadable); after that the resolver's own `ResolveFailure` decides finding versus no observation.
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index_typed(
     index: &MultiEntryIndex,
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    EntryResolveRefusal,
-> {
+) -> Result<GraphWithIndices, EntryResolveRefusal> {
     let sources = load_sources_for_entry_with_pool(index, entry_file)?;
     let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
         crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
@@ -957,32 +936,18 @@ impl From<ResolveFailure> for EntryResolveRefusal {
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     strict_graph_from_resolved_sources(&v1_compiler_compile::compile_to_resolved(Rc::new(
         sources.into(),
     )))
 }
 
 /// Apply the strict diagnostic gate.
-#[allow(clippy::type_complexity)]
 pub(super) fn strict_graph_from_resolved_sources(
     result: &v1_compiler_compile::ResolvedPipelineResult,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     let messages: Vec<_> = result
         .diagnostics
         .iter()
