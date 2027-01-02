@@ -1623,8 +1623,55 @@ fn unit_record_words(record: v2.std.operation_realization.DispatchRecord) -> std
     }
     std.optional.Absent =>
       match v2.std.operation_realization.operation_input_text_list(invocation: record.invocation, name: "client_args") {
-        std.optional.Present { value: a } => unit_remote_tail(items: a)
+        std.optional.Present { value: a } => concat(["host=", unit_word_before(items: a, marker: "--")], unit_remote_tail(items: a))
         std.optional.Absent => []
+      }
+  }
+}
+
+fn unit_word_before(items: std.types.List<String>, marker: String) -> String {
+  unit_word_before_walk(rest: items, previous: "", marker: marker)
+}
+
+fn unit_word_before_walk(rest: std.types.List<String>, previous: String, marker: String) -> String {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => ""
+    std.optional.Present { value: w } => if w == marker { previous } else { unit_word_before_walk(rest: std.algebra.skip(xs: rest, n: 1), previous: w, marker: marker) }
+  }
+}
+
+fn unit_step_host(step: std.types.List<String>) -> String {
+  let marked: String = unit_word_after(words: step, marker: "host=")
+  if marked != "" {
+    marked
+  } else {
+    std.algebra.fold_list(xs: step, empty: "", cons: fn(acc, w) { if acc != "" { acc } else { unit_host_from_word(word: w) } })
+  }
+}
+
+fn unit_host_from_word(word: String) -> String {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: word, delimiter: "@"), n: 1)) {
+    std.optional.Absent => ""
+    std.optional.Present { value: after_at } =>
+      match std.algebra.list_head(xs: split(s: after_at, delimiter: ":")) {
+        std.optional.Present { value: host } => host
+        std.optional.Absent => ""
+      }
+  }
+}
+
+fn unit_index_of_on(steps: std.types.List<std.types.List<String>>, tool: String, needle: String, host: String) -> Int {
+  unit_index_of_on_walk(at: 0, rest: steps, tool: tool, needle: needle, host: host)
+}
+
+fn unit_index_of_on_walk(at: Int, rest: std.types.List<std.types.List<String>>, tool: String, needle: String, host: String) -> Int {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => -1
+    std.optional.Present { value: step } =>
+      if unit_step_holds(step: step, tool: tool, needle: needle) && (host == "" || unit_step_host(step: step) == host) {
+        at
+      } else {
+        unit_index_of_on_walk(at: at + 1, rest: std.algebra.skip(xs: rest, n: 1), tool: tool, needle: needle, host: host)
       }
   }
 }
@@ -1750,6 +1797,24 @@ test fn observe_with_a_speed_reads_the_record_the_size_and_the_room_and_writes_n
   }
 }
 
+test fn the_observe_reads_land_on_the_hosts_the_copy_uses() -> Bool {
+  let g = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  let gw = unit_run_steps(run: g)
+  let export_host = unit_step_host(step: unit_step_of(steps: gw, tool: "scp", needle: unit_standing_path as String))
+  let edge_host = unit_step_host(step: unit_step_of(steps: gw, tool: "scp", needle: edge_scratch_dir as String))
+  let o = unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)
+  match unit_run_stage(run: o) {
+    gunbc.fleet.unit_live_image.NothingStaged { observation: gunbc.fleet.unit_live_image.StandingImage { path: p, size: _, built: _, unit: _ } } => {
+      let ow = unit_run_steps(run: o)
+      export_host != "" && edge_host != "" && export_host != edge_host
+        && unit_index_of_on(steps: ow, tool: "df", needle: "/var/tmp", host: edge_host) >= 0
+        && unit_index_of_on(steps: ow, tool: "wc", needle: p as String, host: export_host) >= 0
+        && unit_index_of_on(steps: ow, tool: "sha256sum", needle: p as String, host: export_host) >= 0
+    }
+    _ => false
+  }
+}
+
 fn unit_after_colon(word: String) -> String {
   match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: word, delimiter: ":"), n: 1)) {
     std.optional.Absent => word
@@ -1796,4 +1861,3 @@ test fn a_staged_image_with_leftovers_still_holds_and_names_them() -> Bool {
     std.optional.Absent => false
   }
 }
-
