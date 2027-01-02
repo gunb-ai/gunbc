@@ -4,8 +4,6 @@ data witness_realization_identity: std.types.NonEmptyStr = "sol-release-answer-w
 
 data sol_capture_path: String = "/run/gunbc/sol/capture"
 
-data sol_events_path: String = "/run/gunbc/sol/capture/sol-workflow-events.jsonl"
-
 data recording_answer_path: String = "artifacts/bmc/h8dg6-start-2026-12-26/sol-before-A-slots-8.log"
 
 data earlier_event: String = "SOL client started its child"
@@ -19,6 +17,10 @@ data ipmitool_release_tag: String = "ipmitool-1.8.19"
 data sol_dry_user: std.types.NonEmptyStr = "operator" as std.types.NonEmptyStr
 
 data sol_dry_password_file: std.types.NonEmptyStr = "/nonexistent/credential" as std.types.NonEmptyStr
+
+fn events_path() -> String {
+  gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: sol_capture_path)
+}
 
 fn contains_all(hay: String, needles: std.types.List<String>) -> Bool {
   filter(needles, n => !std.algebra.string_contains(s: hay, pattern: n)).is_empty()
@@ -59,7 +61,7 @@ fn store_with_events() -> gunbc.filesystem_model.ModeledFilesystem {
   gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/run", "/run/gunbc", "/run/gunbc/sol", "/run/gunbc/sol/capture"],
     files: [
-      gunbc.filesystem_model.ModeledFile { path: sol_events_path, content: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n")) },
+      gunbc.filesystem_model.ModeledFile { path: events_path(), content: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n")) },
     ],
     refused_reads: [],
     stats: [],
@@ -188,9 +190,9 @@ test fn w_a_released_answer_lies_after_the_earlier_events() -> Bool {
 
 fn appended_after_earlier(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt, text: String) -> Bool {
   let written = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: sol_capture_path, attempt: attempt)
-  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_events_path)
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
   let event_line = concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(text, " at="))
-  written && events.success && std.algebra.string_contains(s: events.content, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))) && std.algebra.string_contains(s: events.content, pattern: event_line) && std.algebra.string_contains(s: events.content, pattern: sol_events_path)
+  written && events.success && std.algebra.string_contains(s: events.content, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))) && std.algebra.string_contains(s: events.content, pattern: event_line) && std.algebra.string_contains(s: events.content, pattern: events_path())
 }
 
 test fn w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded() -> Bool {
@@ -209,13 +211,13 @@ fn release_keeps_answer(line: String) -> Bool {
 test fn w_the_start_failure_text_names_the_answer_and_the_missing_record() -> Bool {
   let reason = "the SOL client left its collector unexplained; the client named no reason we recognise"
   let report = gunbc.machine_intake.sol_capture.SolReleaseReport { attempt: release_attempt(), answer_recorded: false }
-  let text = start_failure_reason(exit: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitFailure { code: 1, reason: reason }, report: report, event_path: sol_events_path))
-  contains_all(hay: text, needles: [reason, answer_of(attempt: release_attempt()), sol_events_path, gunbc.machine_intake.sol_release_answer.unrecorded_head])
+  let text = start_failure_reason(exit: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitFailure { code: 1, reason: reason }, report: report, event_path: events_path()))
+  contains_all(hay: text, needles: [reason, answer_of(attempt: release_attempt()), events_path(), gunbc.machine_intake.sol_release_answer.unrecorded_head])
 }
 
 test fn w_the_start_of_a_session_after_a_refused_deactivation_still_starts() -> Bool {
   let report = gunbc.machine_intake.sol_capture.SolReleaseReport { attempt: release_attempt(), answer_recorded: true }
-  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, report: report, event_path: sol_events_path) {
+  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, report: report, event_path: events_path()) {
     std.process.ExitSuccess => true
     std.process.ExitFailure { code: _, reason: _ } => false
   }
@@ -223,12 +225,12 @@ test fn w_the_start_of_a_session_after_a_refused_deactivation_still_starts() -> 
 
 test fn w_the_release_failure_text_names_the_answer_it_received() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: true }
-  let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: sol_events_path)
-  contains_all(hay: text, needles: [gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), answer_of(attempt: release_attempt()), sol_events_path]) && !std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head)
+  let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path())
+  contains_all(hay: text, needles: [gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), answer_of(attempt: release_attempt()), events_path()]) && !std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head)
 }
 
 test fn w_the_release_failure_text_says_when_the_answer_was_not_recorded() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: false }
-  let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: sol_events_path)
-  std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.algebra.string_contains(s: text, pattern: sol_events_path)
+  let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path())
+  std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.algebra.string_contains(s: text, pattern: events_path())
 }

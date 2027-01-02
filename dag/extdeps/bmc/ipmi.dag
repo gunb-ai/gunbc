@@ -77,7 +77,6 @@ type IpmitoolSolDeactivateAnswer
   | SolPayloadDeactivationDisabled
   | SolPayloadDeactivationUnanswered
   | SolPayloadDeactivationError
-  | SolPayloadDeactivationUnrecognised
 
 data ipmitool_sol_deactivate_already_ended_line: String = "Info: SOL payload already de-activated"
 
@@ -96,17 +95,17 @@ data ipmitool_sol_deactivate_answer_citation: extdeps.external_authority.FactCit
   authority: ipmitool_sol_deactivate_release_anchor
 }
 
-fn ipmitool_sol_deactivate_answer(stderr_text: String) -> IpmitoolSolDeactivateAnswer {
+fn ipmitool_sol_deactivate_answer(stderr_text: String) -> IpmitoolSolDeactivateAnswer? {
   if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_already_ended_line) {
-    SolPayloadAlreadyDeactivated
+    std.optional.Present { value: SolPayloadAlreadyDeactivated }
   } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_disabled_line) {
-    SolPayloadDeactivationDisabled
+    std.optional.Present { value: SolPayloadDeactivationDisabled }
   } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_no_response_line) {
-    SolPayloadDeactivationUnanswered
+    std.optional.Present { value: SolPayloadDeactivationUnanswered }
   } else if starts_with(s: stderr_text, prefix: ipmitool_sol_deactivate_error_head) {
-    SolPayloadDeactivationError
+    std.optional.Present { value: SolPayloadDeactivationError }
   } else {
-    SolPayloadDeactivationUnrecognised
+    std.optional.Absent
   }
 }
 
@@ -116,7 +115,6 @@ fn ipmitool_sol_deactivate_answer_text(answer: IpmitoolSolDeactivateAnswer) -> S
     SolPayloadDeactivationDisabled => "the SOL payload type is disabled on the BMC"
     SolPayloadDeactivationUnanswered => "the BMC gave no answer to the deactivation, so whether the session ended is unknown"
     SolPayloadDeactivationError => "the client reported an error de-activating the SOL payload"
-    SolPayloadDeactivationUnrecognised => "the client said something the deactivation answer doesn't recognise"
   }
 }
 
